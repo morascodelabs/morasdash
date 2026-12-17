@@ -207,7 +207,7 @@ $saved_tag = function ( $has ) {
 							<label class="mds-field"><span><?php esc_html_e( 'State', 'morasdash' ); ?></span>
 								<?php echo MorasDash_UI::state_select( 'seller_state', $tpl['seller_state'], false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?></label>
 							<label class="mds-field"><span><?php esc_html_e( 'GST rate (%)', 'morasdash' ); ?></span>
-								<input type="number" name="tax_rate" min="0" max="28" step="0.01" value="<?php echo esc_attr( (float) $tpl['tax_rate'] > 0 ? $tpl['tax_rate'] : 18 ); ?>"></label>
+								<input type="number" name="tax_rate" min="0" max="40" step="0.01" value="<?php echo esc_attr( (float) $tpl['tax_rate'] > 0 ? $tpl['tax_rate'] : 18 ); ?>"></label>
 							<label class="mds-field"><span><?php esc_html_e( 'Accent colour', 'morasdash' ); ?></span>
 								<input type="color" class="mds-color" name="accent" value="<?php echo esc_attr( ! empty( $tpl['accent'] ) ? $tpl['accent'] : MorasDash_Invoice_Model::DEFAULT_ACCENT ); ?>"></label>
 							<label class="mds-field"><span><?php esc_html_e( 'UPI ID', 'morasdash' ); ?></span>

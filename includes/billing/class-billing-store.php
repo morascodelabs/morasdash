@@ -148,7 +148,8 @@ class MorasDash_Billing_Store {
 	 * ("description | qty | rate"). Without items, the amount becomes one line. The template supplies
 	 * the GST rate and the seller state. Returns [ok, data | error]. Amounts are minor units.
 	 */
-	public static function invoice_input( array $in, $template = null ) {
+	public static function invoice_input( array $in, $template = null, $now = null ) {
+		$now  = $now === null ? time() : (int) $now;
 		$name = trim( (string) ( $in['customer_name'] ?? '' ) );
 		if ( $name === '' || mb_strlen( $name ) > 120 ) {
 			return self::err( 'Enter the customer name (up to 120 characters).' );
@@ -215,7 +216,22 @@ class MorasDash_Billing_Store {
 
 		$tpl_rate   = $template ? (float) $template['tax_rate'] : 0.0;
 		$inter      = MorasDash_GST_States::is_inter_state( $state, $seller );
-		$totals     = MorasDash_Invoice_Model::totals( $items, $tpl_rate, $inter );
+		$mode       = (string) ( $in['export_mode'] ?? 'auto' );
+		$export     = MorasDash_Invoice_Model::export_type( $state, $template, $now, in_array( $mode, array( 'lut', 'igst' ), true ) ? $mode : 'auto' );
+		if ( ! $export['ok'] ) {
+			return self::err( $export['error'] );
+		}
+		$export     = $export['data'];
+		// Rule 46: an export invoice names the country of destination.
+		$country = mb_substr( trim( (string) ( $in['customer_country'] ?? '' ) ), 0, 60 );
+		if ( MorasDash_GST_States::code( $state ) === MorasDash_GST_States::OUTSIDE_INDIA ) {
+			if ( $country === '' ) {
+				return self::err( 'Enter the customer\'s country. Export invoices must show the country of destination.' );
+			}
+		} else {
+			$country = '';
+		}
+		$totals     = MorasDash_Invoice_Model::totals( $items, $tpl_rate, $inter, $export === 'WOPAY' );
 		$address    = MorasDash_Invoice_Model::text_block( $in['customer_address'] ?? '', 400 );
 		$desc_first = count( $items ) === 1 ? $items[0]['description'] : '';
 
@@ -227,6 +243,7 @@ class MorasDash_Billing_Store {
 				'customer_address' => $address,
 				'customer_state'   => $state,
 				'customer_gstin'   => $gstin,
+				'customer_country' => $country,
 				'description'      => mb_substr( $desc_first, 0, 255 ),
 				'amount'           => $totals['total'],
 				'subtotal'         => $totals['subtotal'],
@@ -237,6 +254,7 @@ class MorasDash_Billing_Store {
 				'items'            => wp_json_encode( $items ),
 				'tax_rate'         => $tpl_rate,
 				'inter_state'      => $inter ? 1 : 0,
+				'export_type'      => $export,
 				'irn'              => $irn['data']['irn'],
 				'irn_ack_no'       => $irn['data']['irn_ack_no'],
 				'irn_ack_date'     => $irn['data']['irn_ack_date'],

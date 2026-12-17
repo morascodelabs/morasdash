@@ -62,6 +62,7 @@ class MorasDash_Invoice_Layout {
 
 		$this->new_page( true, $inv );
 		$this->billing_block( $inv );
+		$this->export_block( $inv );
 		$this->table_header();
 		foreach ( $items as $i => $it ) {
 			$this->item_row( $it, $totals['lines'][ $i ] );
@@ -99,9 +100,13 @@ class MorasDash_Invoice_Layout {
 			if ( ! empty( $this->tpl['gstin'] ) ) {
 				$p->text( self::L, $this->y, 9, 'GSTIN: ' . $this->tpl['gstin'], false, self::MUTED );
 				$this->y -= 11;
+			} else {
+				// An unregistered supplier cannot charge GST or issue a tax invoice.
+				$p->text( self::L, $this->y, 9, 'Supplier not registered under GST', false, self::MUTED );
+				$this->y -= 11;
 			}
 
-			$p->text_right( self::R, 790, 16, 'TAX INVOICE', true, $this->accent );
+			$p->text_right( self::R, 790, 16, ! empty( $this->tpl['gstin'] ) ? 'TAX INVOICE' : 'INVOICE', true, $this->accent );
 			$p->text_right( self::R, 774, 9, 'Invoice no: ' . $inv['invoice_no'] );
 			$p->text_right( self::R, 762, 9, 'Issued: ' . gmdate( 'j M Y', (int) $inv['created_at'] ) );
 			$p->text_right( self::R, 750, 9, 'Due: ' . gmdate( 'j M Y', (int) $inv['due_date'] ) );
@@ -141,6 +146,10 @@ class MorasDash_Invoice_Layout {
 			$p->text( self::L, $y, 9, 'GSTIN: ' . $inv['customer_gstin'], false, self::INK );
 			$y -= 11;
 		}
+		if ( ! empty( $inv['customer_country'] ) ) {
+			$p->text( self::L, $y, 9, 'Country of destination: ' . $inv['customer_country'], false, self::MUTED );
+			$y -= 11;
+		}
 		if ( ! empty( $inv['customer_state'] ) ) {
 			// "Karnataka (29)" for a recognised state; older invoices with typed text print it as typed.
 			$pos = MorasDash_GST_States::label( $inv['customer_state'] );
@@ -148,6 +157,24 @@ class MorasDash_Invoice_Layout {
 			$y -= 11;
 		}
 		$this->y = min( $this->y - 14, $y ) - 10;
+	}
+
+	/** Rule 46 endorsement on an export invoice, and the LUT it relies on. Nothing for a sale in India. */
+	private function export_block( $inv ) {
+		$type = (string) ( $inv['export_type'] ?? '' );
+		if ( ! isset( MorasDash_Invoice_Model::EXPORT_ENDORSEMENT[ $type ] ) ) {
+			return;
+		}
+		foreach ( $this->lines( MorasDash_Invoice_Model::EXPORT_ENDORSEMENT[ $type ], 495, 8 ) as $ln ) {
+			$this->page->text( self::L, $this->y, 8, $ln, true, $this->accent );
+			$this->y -= 10;
+		}
+		if ( $type === 'WOPAY' && MorasDash_Invoice_Model::lut_valid( $this->tpl, (int) $inv['created_at'] ) ) { // the LUT of the invoice's own year
+			$fy = MorasDash_Invoice_Model::fy_label( (int) ( $this->tpl['lut_fy'] ?? 0 ) );
+			$this->page->text( self::L, $this->y, 8, 'LUT ARN: ' . $this->tpl['lut_arn'] . ' (FY ' . $fy . ')', false, self::MUTED );
+			$this->y -= 10;
+		}
+		$this->y -= 8;
 	}
 
 	/** Column positions. With HSN/SAC shown, the description column is narrower. */

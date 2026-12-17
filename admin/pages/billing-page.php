@@ -122,6 +122,13 @@ $tab_url = function ( $args = array() ) {
 				<label class="mds-field"><span><?php esc_html_e( 'Customer state (place of supply)', 'morasdash' ); ?></span><?php echo MorasDash_UI::state_select( 'customer_state' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
 					<small class="description"><?php esc_html_e( 'Decides CGST and SGST or IGST. Leave blank to use the state in the customer GSTIN.', 'morasdash' ); ?></small></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Customer GSTIN (B2B, optional)', 'morasdash' ); ?></span><input type="text" name="customer_gstin" maxlength="15" autocapitalize="characters" spellcheck="false" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" placeholder="29ABCDE1234F1ZW"></label>
+				<label class="mds-field" data-mds-export><span><?php esc_html_e( 'Country (exports only)', 'morasdash' ); ?></span><input type="text" name="customer_country" maxlength="60" autocomplete="country-name" placeholder="<?php esc_attr_e( 'United States', 'morasdash' ); ?>"></label>
+				<label class="mds-field" data-mds-export><span><?php esc_html_e( 'Export tax', 'morasdash' ); ?></span>
+					<select name="export_mode">
+						<option value="auto"><?php esc_html_e( 'Automatic: under LUT if the template has one for this year', 'morasdash' ); ?></option>
+						<option value="lut"><?php esc_html_e( 'Under LUT, without IGST', 'morasdash' ); ?></option>
+						<option value="igst"><?php esc_html_e( 'With IGST', 'morasdash' ); ?></option>
+					</select></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Template', 'morasdash' ); ?></span>
 					<select name="template_id">
 						<?php
@@ -329,6 +336,15 @@ $tab_url = function ( $args = array() ) {
 						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Business address', 'morasdash' ); ?></span><textarea name="company_address" rows="3"></textarea></label>
 						<label class="mds-field"><span><?php esc_html_e( 'GSTIN (optional)', 'morasdash' ); ?></span><input type="text" name="gstin" maxlength="15" placeholder="29ABCDE1234F1ZW"></label>
 						<label class="mds-field"><span><?php esc_html_e( 'Your state', 'morasdash' ); ?></span><?php echo MorasDash_UI::state_select( 'seller_state', '', false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?></label>
+						<label class="mds-field"><span><?php esc_html_e( 'LUT ARN (exports, optional)', 'morasdash' ); ?></span><input type="text" name="lut_arn" maxlength="20" spellcheck="false" autocapitalize="characters"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'LUT financial year', 'morasdash' ); ?></span>
+							<select name="lut_fy">
+								<?php $mds_fy = MorasDash_Invoice_Model::fy_of( time() ); ?>
+								<?php foreach ( array( $mds_fy, $mds_fy + 1, $mds_fy - 1 ) as $mds_y ) : ?>
+									<option value="<?php echo (int) $mds_y; ?>"><?php echo esc_html( MorasDash_Invoice_Model::fy_label( $mds_y ) ); ?></option>
+								<?php endforeach; ?>
+							</select>
+							<small class="description"><?php esc_html_e( 'With a Letter of Undertaking, invoices to customers outside India carry no IGST. An LUT is valid for one financial year.', 'morasdash' ); ?></small></label>
 						<label class="mds-field"><span><?php esc_html_e( 'GST rate %', 'morasdash' ); ?></span><input type="text" name="tax_rate" value="0" placeholder="18"></label>
 						<label class="mds-field"><span><?php esc_html_e( 'HSN/SAC digits required', 'morasdash' ); ?></span>
 							<select name="hsn_digits"><option value="4">4</option><option value="6">6</option><option value="8">8</option></select>

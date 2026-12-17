@@ -72,6 +72,9 @@ MorasDash contacts an outside service only when you choose that service for send
 * Customer GSTIN for B2B invoices, checked for typos. It is printed on the invoice and kept on customer records and external database imports.
 * Invoices print "Place of supply" with the state code. A customer outside India can be marked as an export.
 * Your GSTIN is checked for typos and must match your state.
+* Exports: add your LUT (ARN and financial year) to the invoice template. Invoices to customers outside India are then zero-rated under the LUT, or charged IGST without one; each invoice can choose. The Rule 46 export endorsement, LUT number and country of destination are printed.
+* Invoices from a seller without a GSTIN are titled "Invoice" and say the supplier is not registered under GST.
+* GST rates up to 40% are accepted (GST rate changes of 22 September 2025).
 
 = 4.0.1 =
 * Fix: database backups no longer replace every % in your data with a placeholder code.
