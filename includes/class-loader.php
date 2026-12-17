@@ -40,6 +40,8 @@ class MorasDash_Loader {
 		'includes/class-backup-local.php'            => 'MorasDash_Backup_Local',
 		'includes/class-language-india.php'          => 'MorasDash_Language_India',
 		'includes/class-rest.php'                    => 'MorasDash_REST',
+		'includes/payments/class-qr.php'             => null,
+		'includes/class-app.php'                     => 'MorasDash_App',
 	);
 
 	/**
@@ -62,6 +64,7 @@ class MorasDash_Loader {
 			'morasdash-whitelabel'     => array( 'Branding', 'Branding', 'manage_options', 'white-label-page.php' ),
 			'morasdash-design'         => array( 'Interface', 'Interface', 'manage_options', 'design-customizer-page.php' ),
 			'morasdash-widgets'        => array( 'Widgets', 'Widgets', 'manage_options', 'widgets-page.php' ),
+			'morasdash-app'            => array( 'App', 'App', 'manage_options', 'app-page.php' ),
 			'morasdash-settings'       => array( 'Settings', 'Settings', 'manage_options', 'settings-page.php' ),
 			'morasdash-setup'          => array( 'Setup', 'Setup', 'manage_options', 'setup-page.php' ),
 		);
