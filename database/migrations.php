@@ -9,7 +9,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class MorasDash_Migration {
 
-	const VERSION = '10';
+	const VERSION = '11';
 
 	public static function table() {
 		global $wpdb;
@@ -71,6 +71,7 @@ class MorasDash_Migration {
 			tax bigint(20) unsigned NOT NULL DEFAULT 0,
 			customer_address varchar(400) NOT NULL DEFAULT '',
 			customer_state varchar(40) NOT NULL DEFAULT '',
+			customer_gstin varchar(15) NOT NULL DEFAULT '',
 			template_id varchar(40) NOT NULL DEFAULT '',
 			items longtext NULL,
 			tax_rate decimal(5,2) NOT NULL DEFAULT 0,
@@ -96,6 +97,7 @@ class MorasDash_Migration {
 			email varchar(190) NOT NULL,
 			address varchar(400) NOT NULL DEFAULT '',
 			state varchar(40) NOT NULL DEFAULT '',
+			gstin varchar(15) NOT NULL DEFAULT '',
 			synced_at bigint(20) unsigned NOT NULL DEFAULT 0,
 			template_id varchar(40) NOT NULL DEFAULT '',
 			PRIMARY KEY  (id),

@@ -4,7 +4,7 @@ Tags: invoice, gst, upi, billing, email
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 4.0.1
+Stable tag: 4.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,12 @@ MorasDash contacts an outside service only when you choose that service for send
 **Your own SMTP server.** If you enter SMTP details, emails go to the server you named.
 
 == Changelog ==
+
+= 4.1.0 =
+* GST states are chosen from a list with their GST codes. CGST and SGST or IGST is now decided from state codes, so "KA", "Karnataka" and a Karnataka GSTIN all count as the same state.
+* Customer GSTIN for B2B invoices, checked for typos. It is printed on the invoice and kept on customer records and external database imports.
+* Invoices print "Place of supply" with the state code. A customer outside India can be marked as an export.
+* Your GSTIN is checked for typos and must match your state.
 
 = 4.0.1 =
 * Fix: database backups no longer replace every % in your data with a placeholder code.

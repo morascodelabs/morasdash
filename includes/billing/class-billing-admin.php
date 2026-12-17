@@ -163,7 +163,8 @@ class MorasDash_Billing_Admin {
 			'customer_name'    => 'Sample Customer Pvt Ltd',
 			'customer_email'   => 'billing@example.com',
 			'customer_address' => "22 Sample Road\nIndiranagar, Bengaluru 560038",
-			'customer_state'   => '',
+			'customer_state'   => 'Karnataka',
+			'customer_gstin'   => '29ABCDE1234F1ZW', // fictitious, with a valid check character
 			'created_at'       => $now,
 			'due_date'         => $now + 14 * DAY_IN_SECONDS,
 			'paid_at'          => 0,

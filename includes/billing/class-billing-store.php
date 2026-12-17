@@ -191,10 +191,31 @@ class MorasDash_Billing_Store {
 			$items = $parsed['data'];
 		}
 
+		$gstin = MorasDash_Invoice_Model::gstin_input( $in['customer_gstin'] ?? '', 'The customer GSTIN' );
+		if ( ! $gstin['ok'] ) {
+			return self::err( $gstin['error'] );
+		}
+		$gstin = $gstin['data'];
+
+		// CGST + SGST or IGST is decided from GST state codes. The buyer's state comes from the dropdown,
+		// or from their GSTIN when left blank. It may differ from the GSTIN state when goods ship elsewhere.
+		$seller_text = trim( (string) ( $template['seller_state'] ?? '' ) );
+		$seller      = MorasDash_GST_States::code( $seller_text );
+		if ( $seller_text !== '' && $seller === '' ) {
+			return self::err( 'The invoice template\'s state "' . $seller_text . '" is not a state we recognise. Edit the template and choose its state from the list.' );
+		}
+		$state_in = trim( (string) ( $in['customer_state'] ?? '' ) );
+		$state    = MorasDash_GST_States::name( $state_in !== '' ? $state_in : $gstin );
+		if ( $state_in !== '' && $state === '' ) {
+			return self::err( 'Choose the customer state from the list.' );
+		}
+		if ( $seller !== '' && $state === '' ) {
+			return self::err( 'Choose the customer state (place of supply). It decides whether CGST and SGST or IGST applies. Choose "Outside India" for exports.' );
+		}
+
 		$tpl_rate   = $template ? (float) $template['tax_rate'] : 0.0;
-		$inter      = MorasDash_Invoice_Model::is_inter_state( $in['customer_state'] ?? '', $template['seller_state'] ?? '' );
+		$inter      = MorasDash_GST_States::is_inter_state( $state, $seller );
 		$totals     = MorasDash_Invoice_Model::totals( $items, $tpl_rate, $inter );
-		$state      = mb_substr( trim( (string) ( $in['customer_state'] ?? '' ) ), 0, 40 );
 		$address    = MorasDash_Invoice_Model::text_block( $in['customer_address'] ?? '', 400 );
 		$desc_first = count( $items ) === 1 ? $items[0]['description'] : '';
 
@@ -205,6 +226,7 @@ class MorasDash_Billing_Store {
 				'customer_email'   => $email,
 				'customer_address' => $address,
 				'customer_state'   => $state,
+				'customer_gstin'   => $gstin,
 				'description'      => mb_substr( $desc_first, 0, 255 ),
 				'amount'           => $totals['total'],
 				'subtotal'         => $totals['subtotal'],

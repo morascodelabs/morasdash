@@ -119,7 +119,9 @@ $tab_url = function ( $args = array() ) {
 				<label class="mds-field"><span><?php esc_html_e( 'Customer name', 'morasdash' ); ?></span><input type="text" name="customer_name"></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Email', 'morasdash' ); ?></span><input type="email" name="customer_email"></label>
 				<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Customer address', 'morasdash' ); ?></span><textarea name="customer_address" rows="2"></textarea></label>
-				<label class="mds-field"><span><?php esc_html_e( 'Customer state (for GST)', 'morasdash' ); ?></span><input type="text" name="customer_state" placeholder="Maharashtra"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Customer state (place of supply)', 'morasdash' ); ?></span><?php echo MorasDash_UI::state_select( 'customer_state' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
+					<small class="description"><?php esc_html_e( 'Decides CGST and SGST or IGST. Leave blank to use the state in the customer GSTIN.', 'morasdash' ); ?></small></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Customer GSTIN (B2B, optional)', 'morasdash' ); ?></span><input type="text" name="customer_gstin" maxlength="15" autocapitalize="characters" spellcheck="false" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" placeholder="29ABCDE1234F1ZW"></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Template', 'morasdash' ); ?></span>
 					<select name="template_id">
 						<?php
@@ -325,8 +327,8 @@ $tab_url = function ( $args = array() ) {
 						<label class="mds-field"><span><?php esc_html_e( 'Accent colour', 'morasdash' ); ?></span><input type="color" name="accent" value="#0F766E" class="mds-color"></label>
 						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Business name on invoices', 'morasdash' ); ?></span><input type="text" name="company_name" maxlength="120" required></label>
 						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Business address', 'morasdash' ); ?></span><textarea name="company_address" rows="3"></textarea></label>
-						<label class="mds-field"><span><?php esc_html_e( 'GSTIN (optional)', 'morasdash' ); ?></span><input type="text" name="gstin" maxlength="15" placeholder="29ABCDE1234F1Z5"></label>
-						<label class="mds-field"><span><?php esc_html_e( 'Your state', 'morasdash' ); ?></span><input type="text" name="seller_state" maxlength="40" placeholder="Karnataka"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'GSTIN (optional)', 'morasdash' ); ?></span><input type="text" name="gstin" maxlength="15" placeholder="29ABCDE1234F1ZW"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'Your state', 'morasdash' ); ?></span><?php echo MorasDash_UI::state_select( 'seller_state', '', false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?></label>
 						<label class="mds-field"><span><?php esc_html_e( 'GST rate %', 'morasdash' ); ?></span><input type="text" name="tax_rate" value="0" placeholder="18"></label>
 						<label class="mds-field"><span><?php esc_html_e( 'HSN/SAC digits required', 'morasdash' ); ?></span>
 							<select name="hsn_digits"><option value="4">4</option><option value="6">6</option><option value="8">8</option></select>
