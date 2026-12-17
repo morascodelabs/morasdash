@@ -39,6 +39,7 @@ class MorasDash_Loader {
 		'includes/class-backup-restore.php'          => 'MorasDash_Backup_Restore',
 		'includes/class-backup-local.php'            => 'MorasDash_Backup_Local',
 		'includes/class-language-india.php'          => 'MorasDash_Language_India',
+		'includes/class-rest.php'                    => 'MorasDash_REST',
 	);
 
 	/**
