@@ -106,7 +106,16 @@ class MorasDash_Invoice_Layout {
 				$this->y -= 11;
 			}
 
-			$p->text_right( self::R, 790, 16, ! empty( $this->tpl['gstin'] ) ? 'TAX INVOICE' : 'INVOICE', true, $this->accent );
+			$compo = ! empty( $this->tpl['composition'] );
+			$title = $compo ? 'BILL OF SUPPLY' : ( ! empty( $this->tpl['gstin'] ) ? 'TAX INVOICE' : 'INVOICE' );
+			$p->text_right( self::R, 790, 16, $title, true, $this->accent );
+			if ( ! empty( $inv['cancelled_at'] ) ) {
+				$p->text( 230, 790, 16, 'CANCELLED', true, MorasDash_PDF::rgb( '#B91C1C' ) );
+			}
+			if ( $compo ) {
+				// Wording required at the top of a composition taxpayer's bill of supply.
+				$p->text_right( self::R, 806, 7, 'Composition taxable person, not eligible to collect tax on supplies', false, self::MUTED );
+			}
 			$p->text_right( self::R, 774, 9, 'Invoice no: ' . $inv['invoice_no'] );
 			$p->text_right( self::R, 762, 9, 'Issued: ' . gmdate( 'j M Y', (int) $inv['created_at'] ) );
 			$p->text_right( self::R, 750, 9, 'Due: ' . gmdate( 'j M Y', (int) $inv['due_date'] ) );
@@ -232,7 +241,7 @@ class MorasDash_Invoice_Layout {
 		if ( $this->show_hsn && ! empty( $it['hsn'] ) ) {
 			$p->text( $c['hsn'], $top, 9, (string) $it['hsn'], false, self::MUTED );
 		}
-		$p->text_right( $c['qty'], $top, 9, (string) (int) ( $it['qty'] ?? 1 ) );
+		$p->text_right( $c['qty'], $top, 9, MorasDash_Invoice_Model::qty_label( $it ) );
 		$p->text_right( $c['rate'], $top, 9, ( $this->fmt )( (int) ( $it['rate'] ?? 0 ), $this->cur ) );
 		$p->text_right( $c['amt'], $top, 9, ( $this->fmt )( (int) $amount, $this->cur ) );
 		$this->y = $top - $h;
@@ -254,6 +263,9 @@ class MorasDash_Invoice_Layout {
 				$rows[] = array( 'SGST ' . $half . '%', $g['sgst'] );
 			}
 		}
+		if ( ! empty( $t['round_off'] ) ) {
+			$rows[] = array( 'Round off', $t['round_off'] );
+		}
 		$need = 40 + 15 * count( $rows ) + 30;
 		if ( $this->y - $need < self::BOTTOM ) {
 			$this->new_page( false );
@@ -262,13 +274,34 @@ class MorasDash_Invoice_Layout {
 		$this->y -= 10;
 		foreach ( $rows as $r ) {
 			$p->text_right( 440, $this->y, 9, $r[0] );
-			$p->text_right( self::R - 6, $this->y, 9, ( $this->fmt )( (int) $r[1], $inv['currency'] ) );
+			$p->text_right( self::R - 6, $this->y, 9, ( (int) $r[1] < 0 ? '-' : '' ) . ( $this->fmt )( abs( (int) $r[1] ), $inv['currency'] ) );
 			$this->y -= 15;
 		}
 		$p->line( 380, $this->y + 9, self::R, $this->y + 9, 0.8, $this->accent );
-		$p->text_right( 440, $this->y - 2, 11, 'Total', true, self::INK );
+		$p->text_right( 440, $this->y - 2, 11, ! empty( $t['reverse'] ) ? 'Total payable' : 'Total', true, self::INK );
 		$p->text_right( self::R - 6, $this->y - 2, 11, ( $this->fmt )( (int) $t['total'], $inv['currency'] ), true, $this->accent );
 		$this->y -= 26;
+
+		$fx = (float) ( $inv['fx_rate'] ?? 0 );
+		if ( $fx > 0 && strtoupper( (string) $inv['currency'] ) !== 'INR' ) {
+			$inr = function ( $minor ) use ( $fx ) {
+				return MorasDash_GST::format_inr( (int) round( $minor * $fx ) );
+			};
+			$line = 'Exchange rate: 1 ' . $inv['currency'] . ' = Rs ' . rtrim( rtrim( number_format( $fx, 4, '.', '' ), '0' ), '.' )
+				. '.  In rupees: taxable value ' . $inr( $t['subtotal'] ) . ', GST ' . $inr( $t['tax'] ) . ', total ' . $inr( $t['total'] ) . '.';
+			foreach ( $this->lines( $line, 495, 8 ) as $ln ) {
+				$p->text( self::L, $this->y, 8, $ln, false, self::MUTED );
+				$this->y -= 10;
+			}
+			$this->y -= 6;
+		}
+
+		if ( ! empty( $this->tpl['gstin'] ) && empty( $this->tpl['composition'] ) ) {
+			// Rule 46(p): a tax invoice states whether tax is payable on reverse charge.
+			$rc = ! empty( $t['reverse'] ) ? 'Tax payable on reverse charge: Yes. The GST shown is payable by the recipient.' : 'Tax payable on reverse charge: No';
+			$p->text( self::L, $this->y, 8, $rc, ! empty( $t['reverse'] ), self::INK );
+			$this->y -= 14;
+		}
 
 		if ( ! empty( $this->tpl['show_words'] ) ) {
 			$words = MorasDash_Invoice_Model::amount_in_words( $t['total'], $inv['currency'] );

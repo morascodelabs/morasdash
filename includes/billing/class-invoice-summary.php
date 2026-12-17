@@ -14,10 +14,11 @@ class MorasDash_Invoice_Summary {
 	const STATUS_ALL     = 'all';
 	const STATUS_UNPAID  = 'unpaid';
 	const STATUS_OVERDUE = 'overdue';
-	const STATUS_PAID    = 'paid';
+	const STATUS_PAID      = 'paid';
+	const STATUS_CANCELLED = 'cancelled';
 
 	/** Filter values accepted from the query string. Anything else falls back to all. */
-	const FILTERS = array( self::STATUS_ALL, self::STATUS_UNPAID, self::STATUS_OVERDUE, self::STATUS_PAID );
+	const FILTERS = array( self::STATUS_ALL, self::STATUS_UNPAID, self::STATUS_OVERDUE, self::STATUS_PAID, self::STATUS_CANCELLED );
 
 	/**
 	 * Status of one invoice: paid, overdue (unpaid and past its due date), or unpaid.
@@ -27,6 +28,9 @@ class MorasDash_Invoice_Summary {
 	 * @return string One of 'paid', 'overdue' or 'unpaid'.
 	 */
 	public static function status( array $inv, $now ) {
+		if ( (int) ( $inv['cancelled_at'] ?? 0 ) > 0 ) {
+			return self::STATUS_CANCELLED; // kept for its number; counts nowhere
+		}
 		if ( (int) ( $inv['paid_at'] ?? 0 ) > 0 ) {
 			return self::STATUS_PAID;
 		}
@@ -57,6 +61,9 @@ class MorasDash_Invoice_Summary {
 			}
 			$amount = (int) ( $inv['amount'] ?? 0 );
 			$status = self::status( $inv, $now );
+			if ( $status === self::STATUS_CANCELLED ) {
+				continue;
+			}
 
 			if ( $status === self::STATUS_PAID ) {
 				$out[ $cur ]['paid'] += $amount;
@@ -103,7 +110,7 @@ class MorasDash_Invoice_Summary {
 		foreach ( $invoices as $inv ) {
 			if ( $status !== self::STATUS_ALL ) {
 				$s = self::status( $inv, $now );
-				if ( $status === self::STATUS_UNPAID && $s === self::STATUS_PAID ) {
+				if ( $status === self::STATUS_UNPAID && in_array( $s, array( self::STATUS_PAID, self::STATUS_CANCELLED ), true ) ) {
 					continue;
 				}
 				if ( $status !== self::STATUS_UNPAID && $s !== $status ) {
@@ -136,9 +143,14 @@ class MorasDash_Invoice_Summary {
 			self::STATUS_UNPAID  => 0,
 			self::STATUS_OVERDUE => 0,
 			self::STATUS_PAID    => 0,
+			self::STATUS_CANCELLED => 0,
 		);
 		foreach ( $invoices as $inv ) {
 			$s = self::status( $inv, $now );
+			if ( $s === self::STATUS_CANCELLED ) {
+				++$counts[ self::STATUS_CANCELLED ];
+				continue;
+			}
 			if ( $s === self::STATUS_PAID ) {
 				++$counts[ self::STATUS_PAID ];
 				continue;

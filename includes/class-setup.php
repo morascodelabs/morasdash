@@ -202,6 +202,7 @@ class MorasDash_Setup {
 		$prev = MorasDash_Billing_Store::templates()[ (string) get_option( self::TPL, '' ) ] ?? array();
 		$in['lut_arn'] = $prev['lut_arn'] ?? '';
 		$in['lut_fy']  = $prev['lut_fy'] ?? 0;
+		$in['composition'] = $prev['composition'] ?? 0;
 		$r       = MorasDash_Invoice_Model::template_input( $in );
 		if ( ! $r['ok'] ) {
 			$this->back( 'business', 'invalid', $r['error'] );
