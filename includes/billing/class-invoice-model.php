@@ -117,22 +117,15 @@ class MorasDash_Invoice_Model {
 					'error' => "Line $n: the description is required (up to 200 characters).",
 				);
 			}
-			$qty = filter_var(
-				$parts[1],
-				FILTER_VALIDATE_INT,
-				array(
-					'options' => array(
-						'min_range' => 1,
-						'max_range' => self::MAX_QTY,
-					),
-				)
-			);
-			if ( $qty === false ) {
+			// Quantity with up to 3 decimals and an optional unit: "2", "2.5 hrs", "1.25 kg".
+			if ( ! preg_match( '/^(\d{1,6}(?:\.\d{1,3})?)\s*([A-Za-z]{1,8})?$/', $parts[1], $qm ) || (float) $qm[1] <= 0 || (float) $qm[1] > self::MAX_QTY ) {
 				return array(
 					'ok'    => false,
-					'error' => "Line $n: the quantity must be a whole number from 1 to " . self::MAX_QTY . '.',
+					'error' => "Line $n: the quantity must be a number above 0 and up to " . self::MAX_QTY . ', with an optional unit, such as 2, 2.5 hrs or 1.25 kg.',
 				);
 			}
+			$qty  = strpos( $qm[1], '.' ) !== false ? (float) $qm[1] : (int) $qm[1];
+			$unit = strtoupper( $qm[2] ?? '' );
 			$rate = self::parse_amount( $parts[2] );
 			if ( $rate === null || $rate < 1 ) {
 				return array(
@@ -159,7 +152,8 @@ class MorasDash_Invoice_Model {
 			}
 			$items[] = array(
 				'description' => $desc,
-				'qty'         => (int) $qty,
+				'qty'         => $qty,
+				'unit'        => $unit,
 				'rate'        => $rate,
 				'gst'         => $gst,
 				'hsn'         => $hsn,
@@ -187,7 +181,7 @@ class MorasDash_Invoice_Model {
 		$groups   = array();
 		$default  = (float) $rate;
 		foreach ( $items as $it ) {
-			$amount    = (int) $it['qty'] * (int) $it['rate'];
+			$amount    = self::line_amount( $it );
 			$lines[]   = $amount;
 			$subtotal += $amount;
 			$r         = isset( $it['gst'] ) && $it['gst'] !== null ? (float) $it['gst'] : $default;
@@ -297,6 +291,35 @@ class MorasDash_Invoice_Model {
 		return implode( ' ', $out );
 	}
 
+	/** Pure: a line's amount in minor units: quantity (may have decimals) times rate, rounded. */
+	public static function line_amount( array $it ) {
+		return (int) round( (float) ( $it['qty'] ?? 1 ) * (int) ( $it['rate'] ?? 0 ) );
+	}
+
+	/** Pure: "2.5 HRS", "3", "1.25 KGS" for a line. */
+	public static function qty_label( array $it ) {
+		$q = rtrim( rtrim( number_format( (float) ( $it['qty'] ?? 1 ), 3, '.', '' ), '0' ), '.' );
+		return trim( $q . ' ' . (string) ( $it['unit'] ?? '' ) );
+	}
+
+	/** Pure: the round-off that brings a total to the nearest rupee (minor units, may be negative). */
+	public static function round_off_for( $total ) {
+		return (int) ( round( (int) $total / 100 ) * 100 ) - (int) $total;
+	}
+
+	/**
+	 * Pure: totals for a stored invoice (or quote) row, matching what was charged when it was made. No GST
+	 * is recomputed on an invoice that charged none (export under LUT, composition, unregistered seller).
+	 */
+	public static function invoice_totals( array $inv, array $items ) {
+		$zero              = ( $inv['export_type'] ?? '' ) === 'WOPAY' || ( isset( $inv['tax'] ) && (int) $inv['tax'] === 0 );
+		$t                 = self::totals( $items, (float) ( $inv['tax_rate'] ?? 0 ), ! empty( $inv['inter_state'] ), $zero );
+		$t['round_off']    = (int) ( $inv['round_off'] ?? 0 );
+		$t['reverse']      = ! empty( $inv['reverse_charge'] );
+		$t['total']        = ( $t['reverse'] ? $t['subtotal'] : $t['total'] ) + $t['round_off']; // reverse charge: GST is paid by the buyer
+		return $t;
+	}
+
 	/** Pure: the Indian financial year (its starting year, 2026 for 2026-27) of a timestamp, in IST. */
 	public static function fy_of( $ts ) {
 		$t = (int) $ts + 19800;
@@ -322,7 +345,7 @@ class MorasDash_Invoice_Model {
 				'data' => $type,
 			);
 		};
-		if ( MorasDash_GST_States::code( $state ) !== MorasDash_GST_States::OUTSIDE_INDIA || empty( $tpl['gstin'] ) ) {
+		if ( MorasDash_GST_States::code( $state ) !== MorasDash_GST_States::OUTSIDE_INDIA || empty( $tpl['gstin'] ) || ! empty( $tpl['composition'] ) ) {
 			return $ok( '' );
 		}
 		$lut = self::lut_valid( $tpl, $ts );
@@ -409,6 +432,16 @@ class MorasDash_Invoice_Model {
 		} else {
 			$fy = 0;
 		}
+		// Composition taxpayers issue a bill of supply, charge no GST and cannot sell to other states or export.
+		$composition = ! empty( $in['composition'] );
+		if ( $composition ) {
+			if ( $gstin === '' ) {
+				return self::err( 'The composition scheme needs your GSTIN.' );
+			}
+			if ( $arn !== '' ) {
+				return self::err( 'Composition taxpayers cannot export under an LUT. Clear the LUT number.' );
+			}
+		}
 		$accent = trim( (string) ( $in['accent'] ?? '' ) );
 		if ( $accent === '' ) {
 			$accent = self::DEFAULT_ACCENT;
@@ -441,7 +474,7 @@ class MorasDash_Invoice_Model {
 				'gstin'           => $gstin,
 				'seller_state'    => $seller,
 				'accent'          => strtoupper( $accent ),
-				'tax_rate'        => (float) $rate_text,
+				'tax_rate'        => $composition ? 0.0 : (float) $rate_text,
 				'bank_details'    => self::text_block( $in['bank_details'] ?? '', 400 ),
 				'upi_vpa'         => $upi,
 				'show_upi_qr'     => $show_qr,
@@ -452,8 +485,10 @@ class MorasDash_Invoice_Model {
 				'show_hsn'        => ! empty( $in['show_hsn'] ),
 				'hsn_digits'      => $hsn_digits,
 				'show_words'      => ! empty( $in['show_words'] ),
+				'round_off'       => ! empty( $in['round_off'] ),
 				'bottom_order'    => self::bottom_order( $in ),
 				'custom_block'    => self::text_block( $in['custom_block'] ?? '', 800 ),
+				'composition'     => $composition,
 				'lut_arn'         => $arn,
 				'lut_fy'          => $fy,
 			),

@@ -101,7 +101,7 @@ class MorasDash_Billing_Admin {
 		wp_enqueue_script( 'morasdash-billing-builder', MORASDASH_URL . 'admin/js/billing-builder.js', array(), '1.3.0', true );
 	}
 
-	/** Dispatches the per-row buttons: mark_paid, email_invoice, tpl_default, tpl_delete. */
+	/** Dispatches the per-row buttons: mark_paid, cancel_invoice, email_invoice, tpl_default, tpl_delete. */
 	public function handle_action() {
 		$this->guard( self::NONCE );
 		$op  = sanitize_key( wp_unslash( $_POST['op'] ?? '' ) );
@@ -122,9 +122,20 @@ class MorasDash_Billing_Admin {
 			}
 			$this->back( 'invalid', __( 'That invoice is already paid or does not exist.', 'morasdash' ) );
 		}
+		if ( $op === 'cancel_invoice' ) {
+			$reason = sanitize_text_field( wp_unslash( $_POST['reason'] ?? '' ) );
+			if ( $reason === '' ) {
+				$this->back( 'invalid', __( 'Give a reason for cancelling the invoice.', 'morasdash' ) );
+			}
+			if ( ! MorasDash_Billing_Store::cancel_invoice( $id, $now, $reason ) ) {
+				$this->back( 'invalid', __( 'Only an unpaid invoice can be cancelled. For a paid invoice, issue a credit note.', 'morasdash' ) );
+			}
+			MorasDash_Billing_Log::add( 'Invoice cancelled', 'invoice id ' . $id . ': ' . $reason );
+			$this->back( 'invoice_cancelled' );
+		}
 		if ( $op === 'email_invoice' ) {
 			$inv = MorasDash_Billing_Store::find_invoice( $id );
-			if ( ! $inv || ! is_email( $inv['customer_email'] ) ) {
+			if ( ! $inv || (int) $inv['cancelled_at'] > 0 || ! is_email( $inv['customer_email'] ) ) {
 				$this->back( 'invalid', __( 'That invoice has no valid customer email.', 'morasdash' ) );
 			}
 			$r = self::send_template_email( 'invoice_sent', $inv, true );
@@ -149,7 +160,7 @@ class MorasDash_Billing_Admin {
 	 * Totals come from the invoice's stored tax rate and inter-state flag.
 	 */
 	public static function render_invoice_pdf( array $inv, array $items, array $tpl ) {
-		$totals = MorasDash_Invoice_Model::totals( $items, (float) $inv['tax_rate'], (bool) $inv['inter_state'] );
+		$totals = MorasDash_Invoice_Model::invoice_totals( $inv, $items );
 		$fmt    = function ( $minor, $currency ) {
 			return MorasDash_Money::format( (int) $minor, $currency );
 		};

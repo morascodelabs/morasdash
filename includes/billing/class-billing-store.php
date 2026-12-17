@@ -162,6 +162,18 @@ class MorasDash_Billing_Store {
 		if ( ! preg_match( '/^[A-Z]{3}$/', $currency ) ) {
 			return self::err( 'Currency must be a three-letter code, such as INR or USD.' );
 		}
+		// Rule 34: a foreign-currency invoice also needs its value in rupees, at a rate you enter.
+		$fx_text = trim( (string) ( $in['fx_rate'] ?? '' ) );
+		$fx      = 0.0;
+		if ( $currency !== 'INR' ) {
+			if ( $fx_text !== '' && ( ! preg_match( '/^\d{1,6}(\.\d{1,4})?$/', $fx_text ) || (float) $fx_text <= 0 ) ) {
+				return self::err( 'Enter the exchange rate as rupees per one ' . $currency . ', such as 83.25.' );
+			}
+			$fx = (float) $fx_text;
+			if ( $fx <= 0 && ! empty( $template['gstin'] ) ) {
+				return self::err( 'Enter the exchange rate (rupees per one ' . $currency . '). GST is reported in rupees.' );
+			}
+		}
 		$due = self::date_start( $in['due_date'] ?? '' );
 		if ( $due === null ) {
 			return self::err( 'Enter a valid due date.' );
@@ -222,6 +234,10 @@ class MorasDash_Billing_Store {
 			return self::err( $export['error'] );
 		}
 		$export     = $export['data'];
+		$compo      = ! empty( $template['composition'] );
+		if ( $compo && ( $inter || MorasDash_GST_States::code( $state ) === MorasDash_GST_States::OUTSIDE_INDIA ) ) {
+			return self::err( 'Under the composition scheme you can only sell within your own state. Change the customer state, or the template.' );
+		}
 		// Rule 46: an export invoice names the country of destination.
 		$country = mb_substr( trim( (string) ( $in['customer_country'] ?? '' ) ), 0, 60 );
 		if ( MorasDash_GST_States::code( $state ) === MorasDash_GST_States::OUTSIDE_INDIA ) {
@@ -231,7 +247,17 @@ class MorasDash_Billing_Store {
 		} else {
 			$country = '';
 		}
-		$totals     = MorasDash_Invoice_Model::totals( $items, $tpl_rate, $inter, $export === 'WOPAY' );
+		$totals     = MorasDash_Invoice_Model::totals( $items, $tpl_rate, $inter, $export === 'WOPAY' || $compo ); // no GST under composition
+		// Reverse charge: the buyer pays the GST to the government, so it is shown but not collected.
+		$rcm = ! empty( $in['reverse_charge'] );
+		if ( $rcm && ( $gstin === '' || $export !== '' || $compo || empty( $template['gstin'] ) ) ) {
+			return self::err( 'Reverse charge applies only to a registered seller billing a customer with a GSTIN in India.' );
+		}
+		if ( $rcm ) {
+			$totals['total'] = $totals['subtotal'];
+		}
+		$round      = ( ! empty( $template['round_off'] ) && $currency === 'INR' ) ? MorasDash_Invoice_Model::round_off_for( $totals['total'] ) : 0;
+		$totals['total'] += $round;
 		$address    = MorasDash_Invoice_Model::text_block( $in['customer_address'] ?? '', 400 );
 		$desc_first = count( $items ) === 1 ? $items[0]['description'] : '';
 
@@ -255,6 +281,9 @@ class MorasDash_Billing_Store {
 				'tax_rate'         => $tpl_rate,
 				'inter_state'      => $inter ? 1 : 0,
 				'export_type'      => $export,
+				'round_off'        => $round,
+				'reverse_charge'   => $rcm ? 1 : 0,
+				'fx_rate'          => $fx,
 				'irn'              => $irn['data']['irn'],
 				'irn_ack_no'       => $irn['data']['irn_ack_no'],
 				'irn_ack_date'     => $irn['data']['irn_ack_date'],
@@ -363,7 +392,7 @@ class MorasDash_Billing_Store {
 		if ( $id === 0 ) {
 			return 0;
 		}
-		$no = MorasDash_GST::invoice_number( $prefix, $now, $id );
+		$no = MorasDash_GST::invoice_number( $prefix, $now, MorasDash_GST::next_sequence( self::invoices_table(), 'invoice_no', $prefix, $now ) );
 		$wpdb->update( self::invoices_table(), array( 'invoice_no' => $no ), array( 'id' => $id ) );
 		return $id;
 	}
@@ -415,7 +444,7 @@ class MorasDash_Billing_Store {
 	 */
 	public static function invoice_totals_rows() {
 		global $wpdb;
-		return $wpdb->get_results( 'SELECT currency, amount, paid_at, due_date FROM ' . self::invoices_table(), ARRAY_A ) ?: array();
+		return $wpdb->get_results( 'SELECT currency, amount, paid_at, due_date, cancelled_at FROM ' . self::invoices_table(), ARRAY_A ) ?: array();
 	}
 
 	/** Every invoice created in [from, to], oldest first. For reports such as GST, so not capped. */
@@ -431,14 +460,14 @@ class MorasDash_Billing_Store {
 	public static function invoices_for_email( $email ) {
 		global $wpdb;
 		return $wpdb->get_results(
-			$wpdb->prepare( 'SELECT * FROM ' . self::invoices_table() . ' WHERE customer_email = %s ORDER BY due_date DESC', (string) $email ),
+			$wpdb->prepare( 'SELECT * FROM ' . self::invoices_table() . ' WHERE customer_email = %s AND cancelled_at = 0 ORDER BY due_date DESC', (string) $email ),
 			ARRAY_A
 		) ?: array();
 	}
 
 	public static function unpaid_invoices() {
 		global $wpdb;
-		return $wpdb->get_results( 'SELECT * FROM ' . self::invoices_table() . ' WHERE paid_at = 0', ARRAY_A );
+		return $wpdb->get_results( 'SELECT * FROM ' . self::invoices_table() . ' WHERE paid_at = 0 AND cancelled_at = 0', ARRAY_A );
 	}
 
 	public static function mark_invoice_paid( $id, $now ) {
@@ -447,8 +476,29 @@ class MorasDash_Billing_Store {
 			self::invoices_table(),
 			array( 'paid_at' => (int) $now ),
 			array(
-				'id'      => (int) $id,
-				'paid_at' => 0,
+				'id'           => (int) $id,
+				'paid_at'      => 0,
+				'cancelled_at' => 0,
+			)
+		);
+	}
+
+	/**
+	 * Cancels an unpaid invoice. The number stays used (GST numbering must not have gaps) and the
+	 * invoice drops out of totals, reminders and the GST summary. A paid invoice needs a credit note.
+	 */
+	public static function cancel_invoice( $id, $now, $reason ) {
+		global $wpdb;
+		return (bool) $wpdb->update(
+			self::invoices_table(),
+			array(
+				'cancelled_at'  => (int) $now,
+				'cancel_reason' => mb_substr( trim( (string) $reason ), 0, 255 ),
+			),
+			array(
+				'id'           => (int) $id,
+				'paid_at'      => 0,
+				'cancelled_at' => 0,
 			)
 		);
 	}
