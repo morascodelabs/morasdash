@@ -1,0 +1,418 @@
+<?php
+/**
+ * Invoices: the invoice list with totals and filters, plus templates and coupons.
+ * Each section is a tab. The active tab comes from a fixed allowlist, so unknown values fall back to Invoices.
+ */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- this template is included inside a function, so these are local variables.
+
+$notice = isset( $_GET['morasdash_notice'] ) ? sanitize_key( wp_unslash( $_GET['morasdash_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+$msg    = isset( $_GET['morasdash_msg'] ) ? sanitize_text_field( wp_unslash( $_GET['morasdash_msg'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+$messages = array(
+	'coupon_saved'       => array( 'success', __( 'Coupon saved.', 'morasdash' ) ),
+	'invoice_saved'      => array( 'success', __( 'Invoice created.', 'morasdash' ) ),
+	'template_saved'     => array( 'success', __( 'Template saved.', 'morasdash' ) ),
+	'template_default'   => array( 'success', __( 'Default template updated.', 'morasdash' ) ),
+	'template_deleted'   => array( 'success', __( 'Template deleted. Invoices already issued keep their own tax and totals.', 'morasdash' ) ),
+	'paid'               => array( 'success', __( 'Invoice marked as paid. No more reminders will be sent for it.', 'morasdash' ) ),
+	'receipt_sent'       => array( 'success', __( 'Invoice marked as paid and a receipt was emailed.', 'morasdash' ) ),
+	'paid_no_receipt'    => array( 'warning', __( 'Invoice marked as paid, but the receipt email could not be sent.', 'morasdash' ) ),
+	'email_sent'         => array( 'success', __( 'Invoice emailed with its PDF attached.', 'morasdash' ) ),
+	'email_sent_no_pdf'  => array( 'warning', __( 'Invoice emailed. Your email provider does not attach PDFs, so the customer gets the payment link and details without the PDF.', 'morasdash' ) ),
+	'invalid'            => array( 'error', $msg ?: __( 'Check the values and try again.', 'morasdash' ) ),
+	'duplicate'          => array( 'error', $msg ),
+);
+
+$tabs = array(
+	'invoices'      => __( 'Invoices', 'morasdash' ),
+	'templates'     => __( 'Templates', 'morasdash' ),
+	'coupons'       => __( 'Coupons', 'morasdash' ),
+);
+$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'invoices'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+if ( ! isset( $tabs[ $tab ] ) ) {
+	$tab = 'invoices';
+}
+
+$now           = time();
+$status_filter = MorasDash_Invoice_Summary::filter_value( isset( $_GET['status'] ) ? wp_unslash( $_GET['status'] ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+$search        = isset( $_GET['q'] ) ? sanitize_text_field( wp_unslash( $_GET['q'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+$templates     = MorasDash_Billing_Store::templates();
+$default_id    = MorasDash_Billing_Store::default_template_id();
+$coupons       = MorasDash_Billing_Store::list_coupons();
+$invoices      = MorasDash_Billing_Store::list_invoices();
+$totals        = MorasDash_Invoice_Summary::totals( $invoices, $now );
+$counts        = MorasDash_Invoice_Summary::counts( $invoices, $now );
+$visible       = MorasDash_Invoice_Summary::filter( $invoices, $status_filter, $search, $now );
+$nonce         = wp_create_nonce( MorasDash_Billing_Admin::NONCE );
+$post_url      = esc_url( admin_url( 'admin-post.php' ) );
+
+/** Money for the summary: one line per currency, never added across currencies. */
+$money_lines   = function ( $field ) use ( $totals ) {
+	$lines = array();
+	foreach ( $totals as $cur => $row ) {
+		if ( (int) $row[ $field ] > 0 ) {
+			$lines[] = MorasDash_Money::format( (int) $row[ $field ], (string) $cur );
+		}
+	}
+	return $lines ? implode( ' · ', $lines ) : '—';
+};
+$overdue_count = 0;
+$open_count    = 0;
+foreach ( $totals as $row ) {
+	$overdue_count += (int) $row['overdue_count'];
+	$open_count    += (int) $row['open_count'];
+}
+
+/** Link to this screen with a filter applied. */
+$tab_url = function ( $args = array() ) {
+	return esc_url( add_query_arg( array_merge( array( 'page' => 'morasdash-billing' ), $args ), admin_url( 'admin.php' ) ) );
+};
+?>
+<div class="mds-billing">
+	<?php MorasDash_UI::head( __( 'Invoices', 'morasdash' ), __( 'Create invoices, email them with their PDF, and see what is paid and what is overdue.', 'morasdash' ) ); ?>
+
+	<?php require __DIR__ . '/partials/billing-tabs.php'; ?>
+
+	<?php if ( isset( $messages[ $notice ] ) ) : ?>
+		<div class="notice notice-<?php echo esc_attr( $messages[ $notice ][0] ); ?> is-dismissible"><p><?php echo esc_html( $messages[ $notice ][1] ); ?></p></div>
+	<?php endif; ?>
+
+	<?php if ( $tab === 'invoices' ) : ?>
+
+		<section class="mds-summary" aria-label="<?php esc_attr_e( 'Totals', 'morasdash' ); ?>">
+			<div class="mds-summary__item">
+				<div class="mds-summary__label"><?php esc_html_e( 'Outstanding', 'morasdash' ); ?></div>
+				<div class="mds-summary__value"><?php echo esc_html( $money_lines( 'outstanding' ) ); ?></div>
+				<div class="mds-summary__sub"><?php echo esc_html( sprintf( /* translators: %d: number of unpaid invoices */ _n( '%d unpaid invoice', '%d unpaid invoices', $open_count, 'morasdash' ), $open_count ) ); ?></div>
+			</div>
+			<div class="mds-summary__item mds-summary__item--danger">
+				<div class="mds-summary__label"><?php esc_html_e( 'Overdue', 'morasdash' ); ?></div>
+				<div class="mds-summary__value"><?php echo esc_html( $money_lines( 'overdue' ) ); ?></div>
+				<div class="mds-summary__sub"><?php echo esc_html( sprintf( /* translators: %d: number of overdue invoices */ _n( '%d past due', '%d past due', $overdue_count, 'morasdash' ), $overdue_count ) ); ?></div>
+			</div>
+			<div class="mds-summary__item mds-summary__item--success">
+				<div class="mds-summary__label"><?php esc_html_e( 'Paid', 'morasdash' ); ?></div>
+				<div class="mds-summary__value"><?php echo esc_html( $money_lines( 'paid' ) ); ?></div>
+				<div class="mds-summary__sub"><?php echo esc_html( sprintf( /* translators: %d: number of paid invoices */ _n( '%d paid invoice', '%d paid invoices', $counts['paid'], 'morasdash' ), $counts['paid'] ) ); ?></div>
+			</div>
+		</section>
+
+		<details class="morasdash-card" <?php echo $invoices ? '' : 'open'; ?>>
+			<summary class="morasdash-card-title"><?php esc_html_e( 'Create an invoice', 'morasdash' ); ?></summary>
+			<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-form-grid">
+				<input type="hidden" name="action" value="morasdash_billing_invoice">
+				<?php wp_nonce_field( 'morasdash_billing_invoice' ); ?>
+
+				<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Customer from directory', 'morasdash' ); ?></span>
+					<select name="customer_id">
+						<option value="0"><?php esc_html_e( 'Type the details below', 'morasdash' ); ?></option>
+						<?php foreach ( MorasDash_Customers::list_customers( 500 ) as $cust ) : ?>
+							<option value="<?php echo (int) $cust['id']; ?>"><?php echo esc_html( $cust['name'] . ' <' . $cust['email'] . '>' ); ?></option>
+						<?php endforeach; ?>
+					</select></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Customer name', 'morasdash' ); ?></span><input type="text" name="customer_name"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Email', 'morasdash' ); ?></span><input type="email" name="customer_email"></label>
+				<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Customer address', 'morasdash' ); ?></span><textarea name="customer_address" rows="2"></textarea></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Customer state (for GST)', 'morasdash' ); ?></span><input type="text" name="customer_state" placeholder="Maharashtra"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Template', 'morasdash' ); ?></span>
+					<select name="template_id">
+						<?php
+						if ( ! $templates ) :
+							?>
+							<option value=""><?php esc_html_e( 'Default (site name, no GST)', 'morasdash' ); ?></option><?php endif; ?>
+						<?php foreach ( $templates as $tid => $t ) : ?>
+							<option value="<?php echo esc_attr( $tid ); ?>" <?php selected( $tid, $default_id ); ?>><?php echo esc_html( $t['name'] ); ?></option>
+						<?php endforeach; ?>
+					</select></label>
+
+				<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Line items', 'morasdash' ); ?></span>
+					<textarea name="items" rows="4" placeholder="Website design | 1 | 50000&#10;Hosting | 12 | 999"></textarea>
+					<small class="description"><?php esc_html_e( 'One line per item: description | quantity | rate. Rates are in major units, such as 999.50. Tax is added from the template.', 'morasdash' ); ?></small></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Or a single amount', 'morasdash' ); ?></span><input type="text" name="amount" placeholder="1500.00"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Description (single amount)', 'morasdash' ); ?></span><input type="text" name="description" maxlength="255"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Currency', 'morasdash' ); ?></span><input type="text" name="currency" value="INR" maxlength="3" required></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Due date', 'morasdash' ); ?></span><input type="date" name="due_date" required></label>
+
+				<?php do_action( 'morasdash_invoice_form_fields' ); ?>
+
+				<div class="mds-form-actions mds-field--wide">
+					<button type="submit" class="button button-primary"><?php esc_html_e( 'Create invoice', 'morasdash' ); ?></button>
+				</div>
+			</form>
+		</details>
+
+		<div class="morasdash-card">
+			<div class="morasdash-card-header">
+				<h2 class="morasdash-card-title"><?php esc_html_e( 'Invoices', 'morasdash' ); ?></h2>
+				<form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" class="mds-search" role="search">
+					<input type="hidden" name="page" value="morasdash-billing">
+					<input type="hidden" name="tab" value="invoices">
+					<input type="hidden" name="status" value="<?php echo esc_attr( $status_filter ); ?>">
+					<label class="mds-sr-only" for="mds-invoice-search"><?php esc_html_e( 'Search invoices', 'morasdash' ); ?></label>
+					<input type="search" id="mds-invoice-search" name="q" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php esc_attr_e( 'Search number, customer or email', 'morasdash' ); ?>">
+					<button type="submit" class="button"><?php esc_html_e( 'Search', 'morasdash' ); ?></button>
+				</form>
+			</div>
+
+			<nav class="mds-filters" aria-label="<?php esc_attr_e( 'Filter invoices by status', 'morasdash' ); ?>">
+				<?php
+				$filter_labels = array(
+					'all'     => __( 'All', 'morasdash' ),
+					'unpaid'  => __( 'Unpaid', 'morasdash' ),
+					'overdue' => __( 'Overdue', 'morasdash' ),
+					'paid'    => __( 'Paid', 'morasdash' ),
+				);
+				foreach ( $filter_labels as $value => $label ) :
+					$url_args = array(
+						'tab'    => 'invoices',
+						'status' => $value,
+					);
+					if ( $search !== '' ) {
+						$url_args['q'] = $search;
+					}
+					?>
+					<a class="mds-filter<?php echo $status_filter === $value ? ' is-active' : ''; ?>" href="<?php echo esc_url( $tab_url( $url_args ) ); ?>"<?php echo $status_filter === $value ? ' aria-current="page"' : ''; ?>>
+						<?php echo esc_html( $label ); ?> <span class="mds-filter__count"><?php echo (int) $counts[ $value ]; ?></span>
+					</a>
+				<?php endforeach; ?>
+			</nav>
+
+			<?php if ( $visible ) : ?>
+				<div class="mds-scroll mds-scroll--cards"><table class="widefat striped mds-cards">
+					<thead><tr><th><?php esc_html_e( 'Invoice', 'morasdash' ); ?></th><th><?php esc_html_e( 'Customer', 'morasdash' ); ?></th><th><?php esc_html_e( 'Amount', 'morasdash' ); ?></th><th><?php esc_html_e( 'Due', 'morasdash' ); ?></th><th><?php esc_html_e( 'Status', 'morasdash' ); ?></th><th><span class="mds-sr-only"><?php esc_html_e( 'Actions', 'morasdash' ); ?></span></th></tr></thead>
+					<tbody>
+					<?php
+					foreach ( $visible as $inv ) :
+						$id    = (int) $inv['id'];
+						$state = MorasDash_Invoice_Summary::status( $inv, $now );
+						$pills = array(
+							'paid'    => array( 'mds-pill-success', __( 'Paid', 'morasdash' ) ),
+							'overdue' => array( 'mds-pill-danger', __( 'Overdue', 'morasdash' ) ),
+							'unpaid'  => array( 'mds-pill-warning', __( 'Unpaid', 'morasdash' ) ),
+						);
+						?>
+						<tr>
+							<td data-label="<?php esc_attr_e( 'Invoice', 'morasdash' ); ?>"><code><?php echo esc_html( $inv['invoice_no'] ); ?></code></td>
+							<td data-label="<?php esc_attr_e( 'Customer', 'morasdash' ); ?>"><?php echo esc_html( $inv['customer_name'] ); ?><br><span class="description"><?php echo esc_html( $inv['customer_email'] ); ?></span></td>
+							<td data-label="<?php esc_attr_e( 'Amount', 'morasdash' ); ?>" class="mds-amount"><?php echo esc_html( MorasDash_Money::format( (int) $inv['amount'], $inv['currency'] ) ); ?></td>
+							<td data-label="<?php esc_attr_e( 'Due', 'morasdash' ); ?>"><?php echo esc_html( gmdate( 'j M Y', (int) $inv['due_date'] ) ); ?></td>
+							<td data-label="<?php esc_attr_e( 'Status', 'morasdash' ); ?>"><span class="mds-pill <?php echo esc_attr( $pills[ $state ][0] ); ?>"><?php echo esc_html( $pills[ $state ][1] ); ?></span></td>
+							<td class="mds-row-actions">
+								<a class="button button-small" target="_blank" rel="noopener" href="
+								<?php
+								echo esc_url(
+									wp_nonce_url(
+										add_query_arg(
+											array(
+												'action' => 'morasdash_invoice_pdf',
+												'id'     => $id,
+											),
+											admin_url( 'admin-post.php' )
+										),
+										'morasdash_invoice_pdf_' . $id
+									)
+								);
+								?>
+																									"><?php esc_html_e( 'PDF', 'morasdash' ); ?></a>
+								<?php do_action( 'morasdash_invoice_row_actions', $inv ); ?>
+								<?php if ( ! (int) $inv['paid_at'] ) : ?>
+									<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-inline">
+										<input type="hidden" name="action" value="morasdash_billing_action">
+										<input type="hidden" name="op" value="email_invoice">
+										<input type="hidden" name="id" value="<?php echo esc_attr( $id ); ?>">
+										<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
+										<button type="submit" class="button button-small"><?php esc_html_e( 'Email', 'morasdash' ); ?></button>
+									</form>
+									<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-inline">
+										<input type="hidden" name="action" value="morasdash_billing_action">
+										<input type="hidden" name="op" value="mark_paid">
+										<input type="hidden" name="id" value="<?php echo esc_attr( $id ); ?>">
+										<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
+										<button type="submit" class="button button-small"><?php esc_html_e( 'Mark paid', 'morasdash' ); ?></button>
+									</form>
+								<?php endif; ?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table></div>
+
+			<?php elseif ( $invoices ) : ?>
+				<p class="mds-empty"><?php esc_html_e( 'No invoices match this filter or search. Clear the search or choose All.', 'morasdash' ); ?></p>
+			<?php else : ?>
+				<p class="mds-empty"><?php esc_html_e( 'No invoices yet. Create one above, and it will appear here.', 'morasdash' ); ?></p>
+			<?php endif; ?>
+		</div>
+
+	<?php elseif ( $tab === 'templates' ) : ?>
+
+		<div class="morasdash-card">
+			<h2><?php esc_html_e( 'Invoice templates', 'morasdash' ); ?></h2>
+			<p class="description"><?php esc_html_e( 'Each invoice uses one template: your business details, GST number, tax rate, bank or UPI payment details, a payment QR code, terms and footer. Keep one per business or per client. The default is used when none is chosen.', 'morasdash' ); ?></p>
+
+			<?php if ( $templates ) : ?>
+				<div class="mds-scroll mds-scroll--cards"><table class="widefat striped mds-cards">
+					<thead><tr><th><?php esc_html_e( 'Template', 'morasdash' ); ?></th><th><?php esc_html_e( 'Business', 'morasdash' ); ?></th><th><?php esc_html_e( 'GST', 'morasdash' ); ?></th><th><?php esc_html_e( 'Payment', 'morasdash' ); ?></th><th><span class="mds-sr-only"><?php esc_html_e( 'Actions', 'morasdash' ); ?></span></th></tr></thead>
+					<tbody>
+					<?php foreach ( $templates as $tid => $t ) : ?>
+						<tr>
+							<td data-label="<?php esc_attr_e( 'Template', 'morasdash' ); ?>"><span class="mds-swatch" style="--mds-swatch:<?php echo esc_attr( $t['accent'] ); ?>"></span>
+								<strong><?php echo esc_html( $t['name'] ); ?></strong>
+								<?php
+								if ( $tid === $default_id ) :
+									?>
+									<span class="mds-pill mds-pill-info"><?php esc_html_e( 'Default', 'morasdash' ); ?></span><?php endif; ?></td>
+							<td data-label="<?php esc_attr_e( 'Business', 'morasdash' ); ?>"><?php echo esc_html( $t['company_name'] ); ?></td>
+							<td data-label="<?php esc_attr_e( 'GST', 'morasdash' ); ?>"><?php echo $t['gstin'] !== '' ? esc_html( $t['gstin'] . ' · ' . rtrim( rtrim( number_format( (float) $t['tax_rate'], 2, '.', '' ), '0' ), '.' ) . '%' ) : '—'; ?></td>
+							<td data-label="<?php esc_attr_e( 'Payment', 'morasdash' ); ?>"><?php echo esc_html( $t['upi_vpa'] !== '' ? $t['upi_vpa'] . ( $t['show_upi_qr'] ? ' (QR)' : '' ) : '—' ); ?></td>
+							<td class="mds-row-actions">
+								<a class="button button-small" target="_blank" rel="noopener" href="
+								<?php
+								echo esc_url(
+									wp_nonce_url(
+										add_query_arg(
+											array(
+												'action' => 'morasdash_template_preview',
+												'id'     => $tid,
+											),
+											admin_url( 'admin-post.php' )
+										),
+										'morasdash_template_preview_' . $tid
+									)
+								);
+								?>
+																									"><?php esc_html_e( 'Preview PDF', 'morasdash' ); ?></a>
+								<?php if ( $tid !== $default_id ) : ?>
+								<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-inline">
+									<input type="hidden" name="action" value="morasdash_billing_action"><input type="hidden" name="op" value="tpl_default">
+									<input type="hidden" name="template_id" value="<?php echo esc_attr( $tid ); ?>"><input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
+									<button type="submit" class="button button-small"><?php esc_html_e( 'Make default', 'morasdash' ); ?></button>
+								</form>
+								<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-inline" onsubmit="return confirm('<?php echo esc_js( __( 'Delete this template?', 'morasdash' ) ); ?>');">
+									<input type="hidden" name="action" value="morasdash_billing_action"><input type="hidden" name="op" value="tpl_delete">
+									<input type="hidden" name="template_id" value="<?php echo esc_attr( $tid ); ?>"><input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
+									<button type="submit" class="button button-small button-link-delete"><?php esc_html_e( 'Delete', 'morasdash' ); ?></button>
+								</form>
+								<?php endif; ?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table></div>
+			<?php else : ?>
+				<p class="mds-empty"><?php esc_html_e( 'No templates yet. Until you add one, invoices use your site name and no GST.', 'morasdash' ); ?></p>
+			<?php endif; ?>
+		</div>
+
+		<div class="morasdash-card">
+			<h2><?php esc_html_e( 'Add a template', 'morasdash' ); ?></h2>
+			<p class="description"><?php esc_html_e( 'The preview on the right updates as you type. It uses a sample invoice and does not save anything.', 'morasdash' ); ?></p>
+
+			<div class="mds-split">
+				<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-live-form" data-mds-live-preview="mds-template-preview" data-mds-preview-action="morasdash_template_live_preview" data-mds-action-field="action" data-mds-action-normal="morasdash_billing_template">
+					<input type="hidden" name="action" value="morasdash_billing_template">
+					<?php wp_nonce_field( 'morasdash_billing_template' ); ?>
+					<?php wp_nonce_field( 'morasdash_template_live_preview', 'mds_preview_nonce', false ); ?>
+
+					<div class="mds-form-grid">
+						<label class="mds-field"><span><?php esc_html_e( 'Template name', 'morasdash' ); ?></span><input type="text" name="name" maxlength="60" required placeholder="<?php esc_attr_e( 'Client A, or Main business', 'morasdash' ); ?>"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'Accent colour', 'morasdash' ); ?></span><input type="color" name="accent" value="#0F766E" class="mds-color"></label>
+						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Business name on invoices', 'morasdash' ); ?></span><input type="text" name="company_name" maxlength="120" required></label>
+						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Business address', 'morasdash' ); ?></span><textarea name="company_address" rows="3"></textarea></label>
+						<label class="mds-field"><span><?php esc_html_e( 'GSTIN (optional)', 'morasdash' ); ?></span><input type="text" name="gstin" maxlength="15" placeholder="29ABCDE1234F1Z5"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'Your state', 'morasdash' ); ?></span><input type="text" name="seller_state" maxlength="40" placeholder="Karnataka"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'GST rate %', 'morasdash' ); ?></span><input type="text" name="tax_rate" value="0" placeholder="18"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'HSN/SAC digits required', 'morasdash' ); ?></span>
+							<select name="hsn_digits"><option value="4">4</option><option value="6">6</option><option value="8">8</option></select>
+							<small class="description"><?php esc_html_e( 'GST rules set how many digits you must show for your turnover. Items with fewer digits are rejected.', 'morasdash' ); ?></small></label>
+						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Bank details', 'morasdash' ); ?></span><textarea name="bank_details" rows="3" placeholder="<?php esc_attr_e( 'Bank, account name, account number, IFSC', 'morasdash' ); ?>"></textarea></label>
+						<label class="mds-field"><span><?php esc_html_e( 'UPI ID (optional)', 'morasdash' ); ?></span><input type="text" name="upi_vpa" placeholder="name@bank"></label>
+						<label class="mds-check"><input type="checkbox" name="show_upi_qr" value="1"> <span><?php esc_html_e( 'Show a UPI payment QR code (needs a UPI ID)', 'morasdash' ); ?></span></label>
+						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Terms', 'morasdash' ); ?></span><textarea name="terms" rows="3"></textarea></label>
+						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Additional information (shown when its section is on)', 'morasdash' ); ?></span><textarea name="custom_block" rows="3"></textarea></label>
+						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Footer line', 'morasdash' ); ?></span><input type="text" name="footer" maxlength="200"></label>
+						<div class="mds-field mds-field--wide mds-checks">
+							<label class="mds-check"><input type="checkbox" name="show_hsn" value="1"> <span><?php esc_html_e( 'Show the HSN/SAC column', 'morasdash' ); ?></span></label>
+							<label class="mds-check"><input type="checkbox" name="show_words" value="1" checked> <span><?php esc_html_e( 'Show the amount in words', 'morasdash' ); ?></span></label>
+							<label class="mds-check"><input type="checkbox" name="make_default" value="1"> <span><?php esc_html_e( 'Make this the default template', 'morasdash' ); ?></span></label>
+						</div>
+					</div>
+
+					<fieldset data-mds-order class="mds-order-box mds-field--wide">
+						<legend><?php esc_html_e( 'Sections after the totals (drag to reorder, untick to hide)', 'morasdash' ); ?></legend>
+						<ol class="mds-order">
+							<?php
+							$sections = array(
+								'payment' => __( 'Payment details and UPI QR', 'morasdash' ),
+								'notes'   => __( 'Notes', 'morasdash' ),
+								'terms'   => __( 'Terms', 'morasdash' ),
+								'custom'  => __( 'Additional information', 'morasdash' ),
+							);
+							foreach ( $sections as $key => $label ) :
+								?>
+								<li draggable="true" class="mds-order-item" data-key="<?php echo esc_attr( $key ); ?>">
+									<label><input type="checkbox" <?php checked( in_array( $key, MorasDash_Invoice_Model::DEFAULT_BOTTOM, true ) ); ?>> <span class="mds-grip" aria-hidden="true">&#x2630;</span> <?php echo esc_html( $label ); ?></label>
+								</li>
+							<?php endforeach; ?>
+						</ol>
+						<input type="hidden" name="bottom_order" value="<?php echo esc_attr( implode( ',', MorasDash_Invoice_Model::DEFAULT_BOTTOM ) ); ?>" data-order-value>
+					</fieldset>
+
+					<div class="mds-form-actions">
+						<button type="submit" class="button button-primary"><?php esc_html_e( 'Save template', 'morasdash' ); ?></button>
+					</div>
+				</form>
+
+				<aside class="mds-preview-pane" aria-label="<?php esc_attr_e( 'Invoice preview', 'morasdash' ); ?>">
+					<div class="mds-preview-pane__head">
+						<span class="mds-preview-pane__title"><?php esc_html_e( 'Live preview', 'morasdash' ); ?></span>
+						<span class="description" data-mds-preview-status aria-live="polite"></span>
+					</div>
+					<iframe name="mds-template-preview" title="<?php esc_attr_e( 'Sample invoice preview', 'morasdash' ); ?>" class="mds-preview-frame" src="about:blank" loading="lazy"></iframe>
+				</aside>
+			</div>
+		</div>
+
+	<?php elseif ( $tab === 'coupons' ) : ?>
+
+		<div class="morasdash-card">
+			<h2><?php esc_html_e( 'Coupons', 'morasdash' ); ?></h2>
+			<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-form-grid">
+				<input type="hidden" name="action" value="morasdash_billing_coupon">
+				<?php wp_nonce_field( 'morasdash_billing_coupon' ); ?>
+				<label class="mds-field"><span><?php esc_html_e( 'Code', 'morasdash' ); ?></span><input type="text" name="code" maxlength="32" placeholder="DIWALI25" required></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Type', 'morasdash' ); ?></span><select name="type"><option value="percent"><?php esc_html_e( 'Percentage', 'morasdash' ); ?></option><option value="fixed"><?php esc_html_e( 'Fixed amount', 'morasdash' ); ?></option></select></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Value', 'morasdash' ); ?></span><input type="text" name="value" required placeholder="10 or 500"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Expires (optional)', 'morasdash' ); ?></span><input type="date" name="expires"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Max uses (blank = unlimited)', 'morasdash' ); ?></span><input type="number" name="max_uses" min="0"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Minimum order (optional)', 'morasdash' ); ?></span><input type="text" name="min_amount" placeholder="2000"></label>
+				<div class="mds-form-actions mds-field--wide"><button type="submit" class="button button-primary"><?php esc_html_e( 'Add coupon', 'morasdash' ); ?></button></div>
+			</form>
+
+			<?php if ( $coupons ) : ?>
+				<div class="mds-scroll mds-scroll--cards"><table class="widefat striped mds-cards">
+					<thead><tr><th><?php esc_html_e( 'Code', 'morasdash' ); ?></th><th><?php esc_html_e( 'Discount', 'morasdash' ); ?></th><th><?php esc_html_e( 'Used', 'morasdash' ); ?></th><th><?php esc_html_e( 'Expires', 'morasdash' ); ?></th><th><?php esc_html_e( 'Minimum', 'morasdash' ); ?></th></tr></thead>
+					<tbody>
+					<?php foreach ( $coupons as $c ) : ?>
+						<tr>
+							<td data-label="<?php esc_attr_e( 'Code', 'morasdash' ); ?>"><code><?php echo esc_html( $c['code'] ); ?></code></td>
+							<td data-label="<?php esc_attr_e( 'Discount', 'morasdash' ); ?>"><?php echo $c['type'] === 'percent' ? esc_html( (int) $c['value'] . '%' ) : esc_html( MorasDash_Money::format( (int) $c['value'], 'INR' ) ); ?></td>
+							<td data-label="<?php esc_attr_e( 'Used', 'morasdash' ); ?>"><?php echo esc_html( (int) $c['uses'] . ' / ' . ( (int) $c['max_uses'] ?: '∞' ) ); ?></td>
+							<td data-label="<?php esc_attr_e( 'Expires', 'morasdash' ); ?>"><?php echo (int) $c['expires_at'] ? esc_html( gmdate( 'j M Y', (int) $c['expires_at'] ) ) : esc_html__( 'Never', 'morasdash' ); ?></td>
+							<td data-label="<?php esc_attr_e( 'Minimum', 'morasdash' ); ?>"><?php echo (int) $c['min_amount'] ? esc_html( MorasDash_Money::format( (int) $c['min_amount'], 'INR' ) ) : '—'; ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table></div>
+			<?php else : ?>
+				<p class="mds-empty"><?php esc_html_e( 'No coupons yet.', 'morasdash' ); ?></p>
+			<?php endif; ?>
+		</div>
+
+	<?php endif; ?>
+</div>

@@ -1,0 +1,28 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: MorasDash 2.0.0\n"
+"Language: ml_IN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Welcome back"
+msgstr "വീണ്ടും സ്വാഗതം"
+
+msgid "System Operational"
+msgstr "സിസ്റ്റം പ്രവർത്തനക്ഷമമാണ്"
+
+msgid "AI Writer"
+msgstr "AI എഴുത്തുകാരൻ"
+
+msgid "Global Pay"
+msgstr "ആഗോള പേയ്മെന്റ്"
+
+msgid "India Pay"
+msgstr "ഇന്ത്യ പേയ്മെന്റ്"
+
+msgid "System Settings"
+msgstr "സിസ്റ്റം ക്രമീകരണങ്ങൾ"
+
+msgid "Dashboard Language"
+msgstr "ഡാഷ്ബോർഡ് ഭാഷ"

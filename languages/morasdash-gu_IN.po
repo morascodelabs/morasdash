@@ -1,0 +1,28 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: MorasDash 2.0.0\n"
+"Language: gu_IN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Welcome back"
+msgstr "પાછા સ્વાગત છે"
+
+msgid "System Operational"
+msgstr "સિસ્ટમ ચાલુ છે"
+
+msgid "AI Writer"
+msgstr "AI લેખક"
+
+msgid "Global Pay"
+msgstr "વૈશ્વિક ચુકવણી"
+
+msgid "India Pay"
+msgstr "ભારત ચુકવણી"
+
+msgid "System Settings"
+msgstr "સિસ્ટમ સેટિંગ્સ"
+
+msgid "Dashboard Language"
+msgstr "ડેશબોર્ડ ભાષા"

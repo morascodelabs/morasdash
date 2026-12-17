@@ -1,0 +1,547 @@
+/* ==========================================================================
+   MorasDash setup wizard. Loaded only on the Setup screen.
+   Layout: a fixed step rail and one working panel. Uses the mds-ui tokens, so it
+   follows the dark and light themes. Motion is limited to the panel arriving once,
+   the progress bar settling, and responses to clicks.
+   ========================================================================== */
+
+body.mds-ui:has(.mds-wiz) {
+    overflow: hidden;
+}
+
+.mds-wiz {
+    background: var(--mds-bg);
+    color: var(--mds-text-2);
+    display: grid;
+    font-family: var(--mds-font);
+    grid-template-columns: 272px minmax(0, 1fr);
+    inset: 0;
+    overflow: hidden;
+    position: fixed;
+    z-index: 100001;
+}
+
+/* Rail ------------------------------------------------------------------- */
+
+.mds-wiz__rail {
+    border-right: 1px solid var(--mds-border);
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    overflow-y: auto;
+    padding: 32px 28px;
+}
+
+.mds-wiz__brand {
+    align-items: center;
+    display: flex;
+    gap: 10px;
+}
+
+/* Mark: three rising bars, drawn in CSS */
+.mds-wiz__mark {
+    background:
+        linear-gradient(var(--mds-accent), var(--mds-accent)) 0 100% / 5px 45% no-repeat,
+        linear-gradient(var(--mds-accent), var(--mds-accent)) 7.5px 100% / 5px 72% no-repeat,
+        linear-gradient(var(--mds-accent), var(--mds-accent)) 15px 100% / 5px 100% no-repeat;
+    border-radius: 1px;
+    display: block;
+    height: 20px;
+    width: 20px;
+}
+
+.mds-wiz__name {
+    color: var(--mds-text);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.mds-wiz__steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.mds-wiz__steps li {
+    position: relative;
+}
+
+.mds-wiz__steps li + li::before {
+    background: var(--mds-border);
+    content: "";
+    height: 14px;
+    left: 8px;
+    position: absolute;
+    top: -7px;
+    width: 1px;
+}
+
+.mds-wiz__step,
+body.mds-ui .mds-wiz__step {
+    align-items: center;
+    color: var(--mds-muted);
+    display: flex;
+    font-size: 14px;
+    gap: 14px;
+    padding: 7px 0;
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+body.mds-ui .mds-wiz__step:hover {
+    color: var(--mds-text);
+}
+
+body.mds-ui .mds-wiz__step.is-current {
+    color: var(--mds-text);
+    font-weight: 560;
+}
+
+.mds-wiz__dot {
+    border: 1.5px solid var(--mds-border-strong);
+    border-radius: 50%;
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    height: 17px;
+    position: relative;
+    transition: background 0.2s ease, border-color 0.2s ease;
+    width: 17px;
+}
+
+.mds-wiz__step.is-current .mds-wiz__dot {
+    border-color: var(--mds-accent);
+}
+
+.mds-wiz__step.is-current .mds-wiz__dot::after {
+    background: var(--mds-accent);
+    border-radius: 50%;
+    content: "";
+    inset: 3px;
+    position: absolute;
+}
+
+.mds-wiz__step[data-state="done"] .mds-wiz__dot {
+    background: var(--mds-accent);
+    border-color: var(--mds-accent);
+}
+
+.mds-wiz__step[data-state="done"] .mds-wiz__dot::after {
+    background: none;
+    border: solid var(--mds-accent-ink);
+    border-radius: 0;
+    border-width: 0 1.5px 1.5px 0;
+    content: "";
+    height: 7px;
+    inset: auto;
+    left: 5px;
+    position: absolute;
+    top: 2px;
+    transform: rotate(45deg);
+    width: 4px;
+}
+
+.mds-wiz__step[data-state="skipped"] .mds-wiz__dot::after {
+    background: var(--mds-muted);
+    border-radius: 1px;
+    content: "";
+    height: 1.5px;
+    inset: auto;
+    left: 3px;
+    position: absolute;
+    top: 6px;
+    width: 8px;
+}
+
+.mds-wiz__meter {
+    background: var(--mds-border);
+    border-radius: 2px;
+    height: 3px;
+    margin-top: auto;
+    overflow: hidden;
+}
+
+.mds-wiz__meter-bar {
+    animation: mds-wiz-fill 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    background: var(--mds-accent);
+    display: block;
+    height: 100%;
+    width: var(--mds-wiz-pct, 0%);
+}
+
+@keyframes mds-wiz-fill {
+    from { width: 0; }
+}
+
+.mds-wiz__meter-label {
+    color: var(--mds-muted);
+    font-size: 13px;
+    margin: -16px 0 0;
+}
+
+.mds-wiz__theme {
+    align-self: flex-start;
+}
+
+/* Main panel ------------------------------------------------------------- */
+
+.mds-wiz__main {
+    overflow-y: auto;
+    padding: 56px clamp(24px, 6vw, 88px) 72px;
+}
+
+.mds-wiz__panel {
+    animation: mds-wiz-in 0.26s ease-out both;
+    margin: 0 auto 0 0;
+    max-width: 640px;
+}
+
+.mds-wiz__panel--wide {
+    max-width: 1120px;
+}
+
+@keyframes mds-wiz-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+
+.mds-wiz__count {
+    color: var(--mds-muted);
+    font-size: 13px;
+    margin: 0 0 10px;
+}
+
+.mds-wiz h1 {
+    color: var(--mds-text);
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    margin: 0 0 10px;
+}
+
+.mds-wiz__lead {
+    color: var(--mds-muted);
+    font-size: 15px;
+    line-height: 1.6;
+    margin: 0 0 28px;
+    max-width: 56ch;
+}
+
+.mds-wiz__split {
+    gap: 36px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+}
+
+body.mds-ui .mds-wiz .mds-form-grid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+@media (max-width: 1100px) {
+    .mds-wiz__split {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.mds-wiz__form .mds-form-grid {
+    margin-bottom: 8px;
+}
+
+.mds-wiz__group {
+    margin-top: 18px;
+}
+
+body.mds-ui .mds-wiz [hidden] {
+    display: none !important;
+}
+
+.mds-wiz__group:not([hidden]) {
+    animation: mds-open 0.18s ease-out;
+}
+
+.mds-wiz__sub.mds-section {
+    padding: 22px 0;
+}
+
+.mds-wiz__saved {
+    color: var(--mds-success);
+    font-size: 12.5px;
+}
+
+.mds-wiz__num {
+    color: var(--mds-text);
+    font-size: 22px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.mds-wiz__sum {
+    align-items: center;
+    display: flex;
+    gap: 18px;
+}
+
+.mds-wiz__legend {
+    color: var(--mds-text);
+    font-size: 14px;
+    font-weight: 560;
+    margin: 0 0 10px;
+    padding: 0;
+}
+
+.mds-wiz .mds-rows {
+    margin-top: 18px;
+}
+
+.mds-wiz .mds-narrow-input {
+    width: 90px;
+}
+
+.mds-wiz .mds-list.mds-wiz__intro {
+    margin-bottom: 28px;
+}
+
+/* Footer actions ---------------------------------------------------------- */
+
+.mds-wiz__footer {
+    align-items: center;
+    border-top: 1px solid var(--mds-border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 28px;
+    padding-top: 20px;
+}
+
+body.mds-ui .mds-wiz__go {
+    min-height: 38px;
+    padding: 0 20px;
+}
+
+body.mds-ui .mds-wiz__go.is-loading {
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+body.mds-ui .mds-wiz__go.is-loading::after {
+    animation: mds-wiz-spin 0.7s linear infinite;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    border-right-color: transparent;
+    content: "";
+    height: 12px;
+    width: 12px;
+}
+
+@keyframes mds-wiz-spin {
+    to { transform: rotate(360deg); }
+}
+
+.mds-wiz__back {
+    color: var(--mds-muted);
+    font-size: 13.5px;
+    margin-left: auto;
+    text-decoration: none;
+}
+
+body.mds-ui .mds-wiz__back:hover {
+    color: var(--mds-text);
+}
+
+/* Choice cards ------------------------------------------------------------ */
+
+.mds-choices {
+    border: 0;
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    margin: 0 0 8px;
+    padding: 0;
+}
+
+.mds-choices--row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 420px;
+}
+
+.mds-choice {
+    cursor: pointer;
+    display: flex;
+    position: relative;
+}
+
+.mds-choice input {
+    height: 100%;
+    left: 0;
+    margin: 0;
+    opacity: 0;
+    position: absolute;
+    top: 0;
+    width: 100%;
+}
+
+.mds-choice__body {
+    border: 1px solid var(--mds-border-strong);
+    border-radius: var(--mds-radius);
+    box-sizing: border-box;
+    display: block;
+    flex: 1;
+    padding: 12px 14px;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.mds-choice:hover .mds-choice__body {
+    border-color: var(--mds-text-2);
+}
+
+.mds-choice input:checked + .mds-choice__body {
+    background: var(--mds-accent-soft);
+    border-color: var(--mds-accent);
+}
+
+.mds-choice input:focus-visible + .mds-choice__body {
+    box-shadow: var(--mds-ring);
+}
+
+.mds-choice__title {
+    color: var(--mds-text);
+    display: block;
+    font-size: 14px;
+    font-weight: 560;
+}
+
+.mds-choice__text {
+    color: var(--mds-muted);
+    display: block;
+    font-size: 12.5px;
+    line-height: 1.45;
+    margin-top: 3px;
+}
+
+/* Small screens: the rail becomes a top strip ------------------------------ */
+
+@media (max-width: 900px) {
+    .mds-wiz {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .mds-wiz__rail {
+        border-bottom: 1px solid var(--mds-border);
+        border-right: 0;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 12px 20px;
+        padding: 14px 18px;
+    }
+
+    .mds-wiz__steps {
+        display: flex;
+        gap: 10px;
+        order: 3;
+        width: 100%;
+    }
+
+    .mds-wiz__steps li + li::before {
+        display: none;
+    }
+
+    .mds-wiz__step {
+        padding: 2px 0;
+    }
+
+    .mds-wiz__step-label {
+        display: none;
+    }
+
+    .mds-wiz__step.is-current .mds-wiz__step-label {
+        display: inline;
+    }
+
+    .mds-wiz__meter,
+    .mds-wiz__meter-label {
+        display: none;
+    }
+
+    .mds-wiz__theme {
+        margin-left: auto;
+    }
+
+    .mds-wiz__main {
+        padding: 28px 18px 56px;
+    }
+
+    .mds-wiz h1 {
+        font-size: 24px;
+    }
+
+    .mds-choices--row {
+        max-width: none;
+    }
+
+    .mds-wiz__back {
+        margin-left: 0;
+    }
+}
+
+body.mds-ui .mds-wiz .mds-row__control > input.mds-narrow-input {
+    width: 90px;
+}
+
+/* Glass skin ---------------------------------------------------------------
+   The wizard floats over the same teal-to-ink backdrop as the admin screens;
+   the rail and the working area are frosted panels, choices are glass cards. */
+
+.mds-wiz {
+    background-color: var(--mds-bg);
+    background-image: var(--mds-bg-glow);
+    background-repeat: no-repeat;
+}
+
+.mds-wiz__rail {
+    background: var(--mds-glass);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    box-shadow: var(--mds-highlight);
+}
+
+.mds-wiz__main {
+    scroll-behavior: smooth;
+}
+
+.mds-wiz__panel:not(.mds-wiz__panel--wide),
+.mds-wiz__panel--wide > form {
+    background: var(--mds-glass);
+    border: 1px solid var(--mds-border);
+    border-radius: var(--mds-radius-lg);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(18px) saturate(140%);
+    box-shadow: var(--mds-highlight), var(--mds-shadow);
+    padding: 28px 30px;
+}
+
+.mds-wiz .mds-choice__body {
+    background: var(--mds-glass);
+    border-radius: var(--mds-radius);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mds-wiz .mds-choice:hover .mds-choice__body {
+    border-color: var(--mds-border-strong);
+    box-shadow: 0 14px 30px -16px rgba(0, 0, 0, 0.55);
+    transform: translateY(-2px);
+}
+
+.mds-wiz .mds-choice input:checked + .mds-choice__body {
+    border-color: var(--mds-accent);
+    box-shadow: 0 0 0 1px var(--mds-accent), 0 10px 26px -12px var(--mds-accent);
+}
+
+@media (max-width: 760px) {
+    .mds-wiz__panel:not(.mds-wiz__panel--wide),
+    .mds-wiz__panel--wide > form {
+        padding: 20px 18px;
+    }
+}

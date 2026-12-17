@@ -1,0 +1,259 @@
+/* ==========================================================================
+   MorasDash billing screens: invoice section order and email block builder.
+   Shared layout, forms, tables, filters and themes come from mds-ui.css.
+   Everything here is scoped to .mds-billing, and colours come from its tokens.
+   ========================================================================== */
+
+/* Colour swatch for a template's accent */
+.mds-billing .mds-swatch {
+    background: var(--mds-swatch, var(--mds-accent));
+    border: 1px solid var(--mds-border-strong);
+    border-radius: 4px;
+    display: inline-block;
+    height: 12px;
+    margin-right: 4px;
+    vertical-align: middle;
+    width: 12px;
+}
+
+/* ---- Drag-and-drop lists ------------------------------------------------- */
+
+.mds-billing .mds-order-box {
+    background: var(--mds-glass-raised);
+    border: 1px solid var(--mds-border);
+    border-radius: var(--mds-radius);
+    margin: 0;
+    max-width: 560px;
+    padding: 12px 14px 14px;
+}
+
+.mds-billing .mds-order-box > legend {
+    color: var(--mds-text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 6px;
+}
+
+.mds-billing .mds-order {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+}
+
+.mds-billing .mds-order-item {
+    align-items: center;
+    background: var(--mds-glass);
+    border: 1px solid var(--mds-border);
+    border-radius: var(--mds-radius-sm);
+    color: var(--mds-text-2);
+    cursor: grab;
+    display: flex;
+    margin: 0 0 6px;
+    padding: 9px 12px;
+    transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+
+.mds-billing .mds-order-item label {
+    align-items: center;
+    cursor: grab;
+    display: flex;
+    gap: 10px;
+    margin: 0;
+    width: 100%;
+}
+
+.mds-billing .mds-order-item input[type="checkbox"] {
+    flex: 0 0 auto;
+    height: 16px;
+    margin: 0;
+    width: 16px;
+}
+
+.mds-billing .mds-grip {
+    color: var(--mds-muted);
+    letter-spacing: -2px;
+}
+
+.mds-billing .mds-order-item:hover {
+    border-color: var(--mds-border-strong);
+}
+
+.mds-billing .mds-order-item.is-dragging {
+    opacity: 0.45;
+}
+
+.mds-billing .mds-order-item.is-over {
+    background: var(--mds-accent-soft);
+    border-color: var(--mds-accent);
+}
+
+/* ---- Email block builder ------------------------------------------------- */
+
+.mds-billing .mds-blocks {
+    display: grid;
+    gap: 10px;
+}
+
+.mds-billing .mds-block {
+    background: var(--mds-glass);
+    border: 1px solid var(--mds-border);
+    border-radius: var(--mds-radius);
+    cursor: move;
+    padding: 12px 14px;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.mds-billing .mds-block:hover {
+    border-color: var(--mds-border-strong);
+}
+
+.mds-billing .mds-block.is-over {
+    background: var(--mds-accent-soft);
+    border-color: var(--mds-accent);
+}
+
+.mds-billing .mds-head {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+
+.mds-billing .mds-head > strong {
+    color: var(--mds-text);
+    font-weight: 600;
+}
+
+.mds-billing .mds-handle {
+    color: var(--mds-muted);
+    cursor: grab;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.mds-billing .mds-tools {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mds-billing .mds-tools .button {
+    min-height: 28px;
+    padding: 0 10px;
+}
+
+.mds-billing .mds-fields {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.mds-billing .mds-fields label {
+    color: var(--mds-muted);
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    gap: 4px;
+}
+
+.mds-billing .mds-fields input,
+.mds-billing .mds-fields select,
+.mds-billing .mds-fields textarea {
+    width: 100%;
+}
+
+/* ---- Setup and detail blocks --------------------------------------------- */
+
+.mds-billing .mds-details-card {
+    max-width: 900px;
+    padding: 10px 18px !important;
+}
+
+.mds-billing .mds-details-card > summary {
+    font-size: 15px;
+}
+
+/* ---- Email templates (accordion with live preview) ---------------------- */
+
+.mds-billing .mds-template {
+    background: var(--mds-glass);
+    border: 1px solid var(--mds-border);
+    border-radius: var(--mds-radius);
+    box-shadow: var(--mds-highlight), var(--mds-shadow);
+    margin: 0 0 10px;
+    padding: 0 18px 18px;
+}
+
+.mds-billing .mds-template > summary {
+    align-items: center;
+    color: var(--mds-text);
+    cursor: pointer;
+    display: flex;
+    font-weight: 600;
+    gap: 12px;
+    list-style: none;
+    padding: 16px 0;
+}
+
+.mds-billing .mds-template > summary::-webkit-details-marker {
+    display: none;
+}
+
+.mds-billing .mds-template__meta {
+    color: var(--mds-muted);
+    font-size: 12px;
+    font-weight: 500;
+    margin-left: auto;
+}
+
+.mds-billing .mds-template > summary::after {
+    color: var(--mds-muted);
+    content: "+";
+    font-size: 18px;
+    line-height: 1;
+}
+
+.mds-billing .mds-template[open] > summary::after {
+    content: "−";
+}
+
+.mds-billing .mds-mode {
+    border: 0;
+    margin: 0;
+    padding: 0;
+}
+
+.mds-billing .mds-mode > .mds-check {
+    display: inline-flex;
+    margin: 0 18px 8px 0;
+}
+
+/* ---- Sign-in cards -------------------------------------------------------- */
+
+.mds-billing .mds-oauth-grid {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    margin-top: 12px;
+}
+
+.mds-billing .mds-oauth-card {
+    background: var(--mds-glass-raised);
+    border: 1px solid var(--mds-border);
+    border-radius: var(--mds-radius);
+    padding: 14px 16px;
+}
+
+.mds-billing .mds-oauth-card h4 {
+    margin: 0 0 10px;
+}
+
+/* ---- Small screens ------------------------------------------------------- */
+
+@media (max-width: 782px) {
+    .mds-billing .mds-order-box {
+        max-width: 100%;
+    }
+}
