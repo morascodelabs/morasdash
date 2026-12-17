@@ -137,8 +137,14 @@ class MorasDash_Invoice_Layout {
 			$p->text( self::L, $y, 9, $ln, false, self::MUTED );
 			$y -= 11;
 		}
+		if ( ! empty( $inv['customer_gstin'] ) ) {
+			$p->text( self::L, $y, 9, 'GSTIN: ' . $inv['customer_gstin'], false, self::INK );
+			$y -= 11;
+		}
 		if ( ! empty( $inv['customer_state'] ) ) {
-			$p->text( self::L, $y, 9, 'State: ' . $inv['customer_state'], false, self::MUTED );
+			// "Karnataka (29)" for a recognised state; older invoices with typed text print it as typed.
+			$pos = MorasDash_GST_States::label( $inv['customer_state'] );
+			$p->text( self::L, $y, 9, 'Place of supply: ' . ( $pos !== '' ? $pos : $inv['customer_state'] ), false, self::MUTED );
 			$y -= 11;
 		}
 		$this->y = min( $this->y - 14, $y ) - 10;

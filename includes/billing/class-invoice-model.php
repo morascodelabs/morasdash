@@ -8,6 +8,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'MORASDASH_TESTING' ) ) {
 }
 
 require_once dirname( __DIR__ ) . '/payments/class-gst.php';
+require_once dirname( __DIR__ ) . '/payments/class-gst-states.php';
 
 class MorasDash_Invoice_Model {
 
@@ -289,11 +290,33 @@ class MorasDash_Invoice_Model {
 		return implode( ' ', $out );
 	}
 
-	/** Pure: true when the buyer's state differs from the seller's. Unknown states count as same-state. */
+	/** Pure: true when the sale is inter-state (IGST). Compares GST state codes; see MorasDash_GST_States. */
 	public static function is_inter_state( $buyer_state, $seller_state ) {
-		$b = strtolower( trim( (string) $buyer_state ) );
-		$s = strtolower( trim( (string) $seller_state ) );
-		return $b !== '' && $s !== '' && $b !== $s;
+		return MorasDash_GST_States::is_inter_state( $buyer_state, $seller_state );
+	}
+
+	/**
+	 * Pure: validates an optional GSTIN. Returns [ok, data => normalised GSTIN or '' | error].
+	 * $who names the party in the message, such as "The customer GSTIN".
+	 */
+	public static function gstin_input( $value, $who ) {
+		$g = strtoupper( preg_replace( '/\s+/', '', (string) $value ) );
+		if ( $g === '' ) {
+			return array(
+				'ok'   => true,
+				'data' => '',
+			);
+		}
+		if ( ! preg_match( self::GSTIN_PATTERN, $g ) ) {
+			return self::err( $who . ' is not in the 15-character GSTIN format.' );
+		}
+		if ( ! MorasDash_GST_States::gstin_valid( $g ) ) {
+			return self::err( $who . ' has a typo: its last character does not match the rest. Check it against the GST certificate.' );
+		}
+		return array(
+			'ok'   => true,
+			'data' => $g,
+		);
 	}
 
 	/** Pure: validates an invoice template form. Returns [ok, data | error]. */
@@ -306,9 +329,19 @@ class MorasDash_Invoice_Model {
 		if ( $company === '' || mb_strlen( $company ) > 120 ) {
 			return self::err( 'Enter the business name shown on invoices (up to 120 characters).' );
 		}
-		$gstin = strtoupper( trim( (string) ( $in['gstin'] ?? '' ) ) );
-		if ( $gstin !== '' && ! preg_match( self::GSTIN_PATTERN, $gstin ) ) {
-			return self::err( 'The GSTIN is not in the 15-character format. Leave it blank if you are not registered.' );
+		$g = self::gstin_input( $in['gstin'] ?? '', 'Your GSTIN' );
+		if ( ! $g['ok'] ) {
+			return self::err( $g['error'] . ' Leave it blank if you are not registered.' );
+		}
+		$gstin = $g['data'];
+		// Your state decides CGST + SGST or IGST. It comes from the dropdown, or from the GSTIN when left blank.
+		$state_in = trim( (string) ( $in['seller_state'] ?? '' ) );
+		$seller   = MorasDash_GST_States::name( $state_in !== '' ? $state_in : $gstin );
+		if ( $state_in !== '' && ( $seller === '' || MorasDash_GST_States::code( $seller ) === MorasDash_GST_States::OUTSIDE_INDIA ) ) {
+			return self::err( 'Choose your state from the list.' );
+		}
+		if ( $gstin !== '' && MorasDash_GST_States::code( $seller ) !== substr( $gstin, 0, 2 ) ) {
+			return self::err( 'Your state does not match your GSTIN, which starts with ' . substr( $gstin, 0, 2 ) . ' (' . MorasDash_GST_States::name( $gstin ) . ').' );
 		}
 		$accent = trim( (string) ( $in['accent'] ?? '' ) );
 		if ( $accent === '' ) {
@@ -340,7 +373,7 @@ class MorasDash_Invoice_Model {
 				'company_name'    => $company,
 				'company_address' => self::text_block( $in['company_address'] ?? '', 400 ),
 				'gstin'           => $gstin,
-				'seller_state'    => mb_substr( trim( (string) ( $in['seller_state'] ?? '' ) ), 0, 40 ),
+				'seller_state'    => $seller,
 				'accent'          => strtoupper( $accent ),
 				'tax_rate'        => (float) $rate_text,
 				'bank_details'    => self::text_block( $in['bank_details'] ?? '', 400 ),
