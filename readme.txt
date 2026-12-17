@@ -86,6 +86,7 @@ MorasDash contacts an outside service only when you choose that service for send
 * TDS deducted by customers, by quarter and section, to check against Form 26AS / AIS.
 * E-invoice (manual): add the IRN, acknowledgement and signed QR after creating the invoice; the PDF prints them. With turnover above Rs 5 crore, B2B and export invoices without an IRN are flagged; above Rs 10 crore, the 30-day reporting limit is flagged.
 * App access (REST API morasdash/v1): the MorasDash app connects with an application password you approve, kept on your device. Summary, updates, backups (list and take one), security checks, activity, invoices, customers and recording payments. Allowed web app addresses and an on/off switch under Settings.
+* MorasDash app: install this site as an app on your phone or computer (MorasDash, App). Home, invoices with search and record payment, updates, backups, security and activity. Administrators only; only the app's own files are kept offline.
 
 = 4.0.1 =
 * Fix: database backups no longer replace every % in your data with a placeholder code.
