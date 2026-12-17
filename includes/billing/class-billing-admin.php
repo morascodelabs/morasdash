@@ -122,6 +122,37 @@ class MorasDash_Billing_Admin {
 			}
 			$this->back( 'invalid', __( 'That invoice is already paid or does not exist.', 'morasdash' ) );
 		}
+		if ( $op === 'record_payment' ) {
+			$inv = MorasDash_Billing_Store::find_invoice( $id );
+			if ( ! $inv ) {
+				$this->back( 'invalid', __( 'Invoice not found.', 'morasdash' ) );
+			}
+			$r = MorasDash_Payments::input( wp_unslash( $_POST ), $inv, $now );
+			if ( ! $r['ok'] ) {
+				$this->back( 'invalid', $r['error'] );
+			}
+			if ( ! MorasDash_Payments::add( $id, $r['data'], $now ) ) {
+				$this->back( 'invalid', __( 'The payment could not be saved.', 'morasdash' ) );
+			}
+			MorasDash_Billing_Log::add( 'Payment recorded', (string) $inv['invoice_no'] );
+			$inv = MorasDash_Billing_Store::find_invoice( $id );
+			if ( $inv && (int) $inv['paid_at'] > 0 ) {
+				$mail = self::send_template_email( 'receipt', $inv );
+				$this->back( $mail[0] ? 'receipt_sent' : 'paid_no_receipt', $mail[0] ? '' : ( $mail[1] ?: __( 'The receipt could not be sent.', 'morasdash' ) ) );
+			}
+			$this->back( 'payment_saved' );
+		}
+		if ( $op === 'set_irn' ) {
+			$r = MorasDash_Invoice_Model::irn_input( wp_unslash( $_POST ) );
+			if ( ! $r['ok'] ) {
+				$this->back( 'invalid', $r['error'] );
+			}
+			if ( $r['data']['irn'] === '' || ! MorasDash_Billing_Store::set_irn( $id, $r['data'] ) ) {
+				$this->back( 'invalid', __( 'Enter the IRN. A cancelled invoice cannot be changed.', 'morasdash' ) );
+			}
+			MorasDash_Billing_Log::add( 'E-invoice details saved', 'invoice id ' . $id );
+			$this->back( 'irn_saved' );
+		}
 		if ( $op === 'cancel_invoice' ) {
 			$reason = sanitize_text_field( wp_unslash( $_POST['reason'] ?? '' ) );
 			if ( $reason === '' ) {

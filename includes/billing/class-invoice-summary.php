@@ -69,6 +69,7 @@ class MorasDash_Invoice_Summary {
 				$out[ $cur ]['paid'] += $amount;
 				continue;
 			}
+			$amount                      = max( 0, $amount - (int) ( $inv['received'] ?? 0 ) ); // part payments reduce what is owed
 			$out[ $cur ]['outstanding'] += $amount;
 			++$out[ $cur ]['open_count'];
 			if ( $status === self::STATUS_OVERDUE ) {

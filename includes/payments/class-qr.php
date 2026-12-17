@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'MORASDASH_TESTING' ) ) {
 class MorasDash_QR {
 
 	/**
-	 * Error correction level M, versions 1-10: [total codewords, ec codewords per block,
+	 * Error correction level M, versions 1-30 (30 holds about 1,370 bytes, enough for an e-invoice signed QR): [total codewords, ec codewords per block,
 	 * [ [block count, data codewords per block], ... ], alignment pattern centres]
 	 */
 	private static $table = array(
@@ -27,6 +27,26 @@ class MorasDash_QR {
 		8  => array( 242, 22, array( array( 2, 38 ), array( 2, 39 ) ), array( 6, 24, 42 ) ),
 		9  => array( 292, 22, array( array( 3, 36 ), array( 2, 37 ) ), array( 6, 26, 46 ) ),
 		10 => array( 346, 26, array( array( 4, 43 ), array( 1, 44 ) ), array( 6, 28, 50 ) ),
+		11 => array( 404, 30, array( array( 1, 50 ), array( 4, 51 ) ), array( 6, 30, 54 ) ),
+		12 => array( 466, 22, array( array( 6, 36 ), array( 2, 37 ) ), array( 6, 32, 58 ) ),
+		13 => array( 532, 22, array( array( 8, 37 ), array( 1, 38 ) ), array( 6, 34, 62 ) ),
+		14 => array( 581, 24, array( array( 4, 40 ), array( 5, 41 ) ), array( 6, 26, 46, 66 ) ),
+		15 => array( 655, 24, array( array( 5, 41 ), array( 5, 42 ) ), array( 6, 26, 48, 70 ) ),
+		16 => array( 733, 28, array( array( 7, 45 ), array( 3, 46 ) ), array( 6, 26, 50, 74 ) ),
+		17 => array( 815, 28, array( array( 10, 46 ), array( 1, 47 ) ), array( 6, 30, 54, 78 ) ),
+		18 => array( 901, 26, array( array( 9, 43 ), array( 4, 44 ) ), array( 6, 30, 56, 82 ) ),
+		19 => array( 991, 26, array( array( 3, 44 ), array( 11, 45 ) ), array( 6, 30, 58, 86 ) ),
+		20 => array( 1085, 26, array( array( 3, 41 ), array( 13, 42 ) ), array( 6, 34, 62, 90 ) ),
+		21 => array( 1156, 26, array( array( 17, 42 ) ), array( 6, 28, 50, 72, 94 ) ),
+		22 => array( 1258, 28, array( array( 17, 46 ) ), array( 6, 26, 50, 74, 98 ) ),
+		23 => array( 1364, 28, array( array( 4, 47 ), array( 14, 48 ) ), array( 6, 30, 54, 78, 102 ) ),
+		24 => array( 1474, 28, array( array( 6, 45 ), array( 14, 46 ) ), array( 6, 28, 54, 80, 106 ) ),
+		25 => array( 1588, 28, array( array( 8, 47 ), array( 13, 48 ) ), array( 6, 32, 58, 84, 110 ) ),
+		26 => array( 1706, 28, array( array( 19, 46 ), array( 4, 47 ) ), array( 6, 30, 58, 86, 114 ) ),
+		27 => array( 1828, 28, array( array( 22, 45 ), array( 3, 46 ) ), array( 6, 34, 62, 90, 118 ) ),
+		28 => array( 1921, 28, array( array( 3, 45 ), array( 23, 46 ) ), array( 6, 26, 50, 74, 98, 122 ) ),
+		29 => array( 2051, 28, array( array( 21, 45 ), array( 7, 46 ) ), array( 6, 30, 54, 78, 102, 126 ) ),
+		30 => array( 2185, 28, array( array( 19, 47 ), array( 10, 48 ) ), array( 6, 26, 52, 78, 104, 130 ) ),
 	);
 
 	private static $exp = null;
@@ -175,7 +195,7 @@ class MorasDash_QR {
 	/** Smallest version that holds $text at level M, or 0 when it is too long. */
 	public static function version_for( $text ) {
 		$len = strlen( (string) $text );
-		for ( $v = 1; $v <= 10; $v++ ) {
+		for ( $v = 1; $v <= 30; $v++ ) {
 			if ( $len <= self::capacity( $v ) ) {
 				return $v;
 			}
