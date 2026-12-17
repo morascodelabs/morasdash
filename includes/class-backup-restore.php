@@ -15,6 +15,9 @@ class MorasDash_Backup_Restore {
 	const ACTION = 'morasdash_backup';
 	const BATCH  = 500;
 
+	/** Written in the dump header. Dumps without it came from 4.0.0 or earlier and may hold % placeholders. */
+	const FORMAT_MARKER = 'morasdash-dump-format: 2';
+
 	public function init() {
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'handle_export' ) );
 	}
@@ -44,6 +47,7 @@ class MorasDash_Backup_Restore {
 		}
 		$write( "-- MorasDash database export\n" );
 		$write( '-- Generated: ' . gmdate( 'c' ) . "\n" );
+		$write( '-- ' . self::FORMAT_MARKER . "\n" );
 		$write( "-- morasdash_settings (API keys) is excluded.\n" );
 
 		$tables = $wpdb->get_col( 'SHOW TABLES' );
@@ -81,6 +85,8 @@ class MorasDash_Backup_Restore {
 		if ( $value === null ) {
 			return 'NULL';
 		}
-		return "'" . $wpdb->_real_escape( (string) $value ) . "'";
+		// _real_escape() swaps every % for a per-request placeholder that wpdb only strips from queries it
+		// runs in this request. This text goes to a file, so put the real % back.
+		return "'" . $wpdb->remove_placeholder_escape( $wpdb->_real_escape( (string) $value ) ) . "'";
 	}
 }

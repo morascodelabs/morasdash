@@ -49,7 +49,7 @@ class MorasDash_Loader {
 	private static function pages() {
 		// Order is the sidebar order: money first, then site and system.
 		$pages = array(
-			'morasdash-dashboard'      => array( 'Overview', 'Overview', 'edit_posts', 'dashboard-page.php' ),
+			'morasdash-dashboard'      => array( 'Overview', 'Overview', 'manage_options', 'dashboard-page.php' ),
 			'morasdash-billing'        => array( 'Invoices', 'Invoices', 'manage_options', 'billing-page.php' ),
 			'morasdash-billing-setup'  => array( 'Invoice setup', 'Invoice setup', 'manage_options', 'billing-setup-page.php' ),
 			'morasdash-payments'       => array( 'PayPal.me', 'PayPal.me', 'manage_options', 'payments-global-page.php' ),

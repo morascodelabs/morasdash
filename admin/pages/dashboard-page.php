@@ -16,8 +16,7 @@ global $wpdb;
 $recent = $wpdb->get_results( 'SELECT user_id, action, created_at FROM ' . MorasDash_Migration::table() . ' ORDER BY id DESC LIMIT 6' );
 
 $now      = time();
-$invoices = MorasDash_Billing_Store::list_invoices();
-$totals   = MorasDash_Invoice_Summary::totals( $invoices, $now );
+$totals   = MorasDash_Invoice_Summary::totals( MorasDash_Billing_Store::invoice_totals_rows(), $now );
 $overdue  = 0;
 foreach ( $totals as $row ) {
 	$overdue += (int) $row['overdue_count'];
