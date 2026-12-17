@@ -338,6 +338,12 @@ class MorasDash_Customers {
 		return $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . self::table() . ' ORDER BY name ASC LIMIT %d', (int) $limit ), ARRAY_A ) ?: array();
 	}
 
+	/** Is there a customer record with this email? */
+	public static function has_email( $email ) {
+		global $wpdb;
+		return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM ' . self::table() . ' WHERE email = %s LIMIT 1', (string) $email ) );
+	}
+
 	public static function find( $id ) {
 		global $wpdb;
 		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . self::table() . ' WHERE id = %d', (int) $id ), ARRAY_A );
