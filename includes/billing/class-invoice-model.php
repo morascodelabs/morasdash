@@ -20,6 +20,13 @@ class MorasDash_Invoice_Model {
 	const UPI_PATTERN      = '/^[A-Za-z0-9.\-_]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$/';
 	const BOTTOM_SECTIONS  = array( 'payment', 'notes', 'terms', 'custom' ); // sections after the totals
 	const DEFAULT_BOTTOM   = array( 'payment', 'notes', 'terms' );
+	const ARN_PATTERN      = '/^[A-Z0-9]{8,20}$/'; // LUT acknowledgement (ARN) from the GST portal
+	// Rule 46 endorsements printed on export invoices, by GSTR-1 export type.
+	const EXPORT_ENDORSEMENT = array(
+		// Verbatim CGST Rule 46 proviso wording, which also covers SEZ supplies.
+		'WOPAY' => 'SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS UNDER BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX',
+		'WPAY'  => 'SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX',
+	);
 
 	/** Pure: "1234", "1234.5" or "1234.50" (major units) to integer minor units, or null. */
 	public static function parse_amount( $text ) {
@@ -135,10 +142,10 @@ class MorasDash_Invoice_Model {
 			}
 			$gst = null;
 			if ( isset( $parts[3] ) && $parts[3] !== '' ) {
-				if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $parts[3] ) || (float) $parts[3] > 28 ) {
+				if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $parts[3] ) || (float) $parts[3] > 40 ) {
 					return array(
 						'ok'    => false,
-						'error' => "Line $n: the GST % must be from 0 to 28.",
+						'error' => "Line $n: the GST % must be from 0 to 40.",
 					);
 				}
 				$gst = (float) $parts[3];
@@ -169,7 +176,7 @@ class MorasDash_Invoice_Model {
 	 * A buyer in another state pays IGST, otherwise CGST and SGST (each half the rate). "groups" gives the tax
 	 * summary per rate, which is what an Indian GST invoice shows.
 	 */
-	public static function totals( array $items, $rate, $inter_state ) {
+	public static function totals( array $items, $rate, $inter_state, $zero_rated = false ) {
 		$lines    = array();
 		$subtotal = 0;
 		$sum      = array(
@@ -184,7 +191,7 @@ class MorasDash_Invoice_Model {
 			$lines[]   = $amount;
 			$subtotal += $amount;
 			$r         = isset( $it['gst'] ) && $it['gst'] !== null ? (float) $it['gst'] : $default;
-			if ( $r <= 0 ) {
+			if ( $r <= 0 || $zero_rated ) { // an export under LUT carries no tax
 				continue;
 			}
 			$t = MorasDash_GST::breakdown( $amount, $r, (bool) $inter_state );
@@ -290,6 +297,49 @@ class MorasDash_Invoice_Model {
 		return implode( ' ', $out );
 	}
 
+	/** Pure: the Indian financial year (its starting year, 2026 for 2026-27) of a timestamp, in IST. */
+	public static function fy_of( $ts ) {
+		$t = (int) $ts + 19800;
+		$y = (int) gmdate( 'Y', $t );
+		return (int) gmdate( 'n', $t ) >= 4 ? $y : $y - 1;
+	}
+
+	/** Pure: true when the template has an LUT for the financial year that $ts falls in. */
+	public static function lut_valid( $tpl, $ts ) {
+		return is_array( $tpl ) && ! empty( $tpl['lut_arn'] ) && (int) ( $tpl['lut_fy'] ?? 0 ) === self::fy_of( $ts );
+	}
+
+	/**
+	 * Pure: how an invoice to $state is reported. '' for a sale within India (or by an unregistered
+	 * seller). For a buyer outside India: 'WOPAY' (zero-rated under LUT, no IGST) or 'WPAY' (IGST paid).
+	 * $mode is 'auto' (LUT when the template has one for this year), 'lut' or 'igst'.
+	 * Returns [ok, data => type | error].
+	 */
+	public static function export_type( $state, $tpl, $ts, $mode = 'auto' ) {
+		$ok = function ( $type ) {
+			return array(
+				'ok'   => true,
+				'data' => $type,
+			);
+		};
+		if ( MorasDash_GST_States::code( $state ) !== MorasDash_GST_States::OUTSIDE_INDIA || empty( $tpl['gstin'] ) ) {
+			return $ok( '' );
+		}
+		$lut = self::lut_valid( $tpl, $ts );
+		if ( $mode === 'igst' ) {
+			return $ok( 'WPAY' );
+		}
+		if ( $mode === 'lut' && ! $lut ) {
+			return self::err( 'To export without IGST, add your Letter of Undertaking (ARN) for financial year ' . self::fy_label( self::fy_of( $ts ) ) . ' to the invoice template, or choose "With IGST".' );
+		}
+		return $ok( $lut ? 'WOPAY' : 'WPAY' );
+	}
+
+	/** Pure: "2026-27" for 2026. */
+	public static function fy_label( $start_year ) {
+		return (int) $start_year . '-' . substr( (string) ( (int) $start_year + 1 ), -2 );
+	}
+
 	/** Pure: true when the sale is inter-state (IGST). Compares GST state codes; see MorasDash_GST_States. */
 	public static function is_inter_state( $buyer_state, $seller_state ) {
 		return MorasDash_GST_States::is_inter_state( $buyer_state, $seller_state );
@@ -343,6 +393,22 @@ class MorasDash_Invoice_Model {
 		if ( $gstin !== '' && MorasDash_GST_States::code( $seller ) !== substr( $gstin, 0, 2 ) ) {
 			return self::err( 'Your state does not match your GSTIN, which starts with ' . substr( $gstin, 0, 2 ) . ' (' . MorasDash_GST_States::name( $gstin ) . ').' );
 		}
+		// Letter of Undertaking for exports without IGST. It is filed for one financial year at a time.
+		$arn = strtoupper( preg_replace( '/[\s\-\/]+/', '', (string) ( $in['lut_arn'] ?? '' ) ) );
+		$fy  = (int) ( $in['lut_fy'] ?? 0 );
+		if ( $arn !== '' ) {
+			if ( $gstin === '' ) {
+				return self::err( 'An LUT needs your GSTIN. Add the GSTIN or clear the LUT number.' );
+			}
+			if ( ! preg_match( self::ARN_PATTERN, $arn ) ) {
+				return self::err( 'The LUT number should be the ARN from the GST portal: 8 to 20 letters and digits.' );
+			}
+			if ( $fy < 2017 || $fy > 2100 ) {
+				return self::err( 'Choose the financial year the LUT is for.' );
+			}
+		} else {
+			$fy = 0;
+		}
 		$accent = trim( (string) ( $in['accent'] ?? '' ) );
 		if ( $accent === '' ) {
 			$accent = self::DEFAULT_ACCENT;
@@ -351,8 +417,8 @@ class MorasDash_Invoice_Model {
 			return self::err( 'The accent colour must be a hex colour such as #1F6FEB.' );
 		}
 		$rate_text = trim( (string) ( $in['tax_rate'] ?? '0' ) );
-		if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $rate_text ) || (float) $rate_text > 28 ) {
-			return self::err( 'The GST rate must be a number from 0 to 28, such as 18 or 5.' );
+		if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $rate_text ) || (float) $rate_text > 40 ) {
+			return self::err( 'The GST rate must be a number from 0 to 40, such as 18 or 5.' );
 		}
 		$upi = trim( (string) ( $in['upi_vpa'] ?? '' ) );
 		if ( $upi !== '' && ! preg_match( self::UPI_PATTERN, $upi ) ) {
@@ -388,6 +454,8 @@ class MorasDash_Invoice_Model {
 				'show_words'      => ! empty( $in['show_words'] ),
 				'bottom_order'    => self::bottom_order( $in ),
 				'custom_block'    => self::text_block( $in['custom_block'] ?? '', 800 ),
+				'lut_arn'         => $arn,
+				'lut_fy'          => $fy,
 			),
 		);
 	}
