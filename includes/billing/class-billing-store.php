@@ -369,6 +369,33 @@ class MorasDash_Billing_Store {
 		return $wpdb->get_results( 'SELECT * FROM ' . self::invoices_table() . ' ORDER BY due_date DESC LIMIT 200', ARRAY_A );
 	}
 
+	/**
+	 * Every invoice, with only the columns that totals, counts and status need. Not capped: these rows
+	 * are small, and figures must cover all invoices, not just the latest page.
+	 */
+	public static function invoice_totals_rows() {
+		global $wpdb;
+		return $wpdb->get_results( 'SELECT currency, amount, paid_at, due_date FROM ' . self::invoices_table(), ARRAY_A ) ?: array();
+	}
+
+	/** Every invoice created in [from, to], oldest first. For reports such as GST, so not capped. */
+	public static function invoices_created_between( $from, $to ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare( 'SELECT * FROM ' . self::invoices_table() . ' WHERE created_at BETWEEN %d AND %d ORDER BY created_at ASC, id ASC', (int) $from, (int) $to ),
+			ARRAY_A
+		) ?: array();
+	}
+
+	/** Every invoice for one customer email, newest due date first. */
+	public static function invoices_for_email( $email ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare( 'SELECT * FROM ' . self::invoices_table() . ' WHERE customer_email = %s ORDER BY due_date DESC', (string) $email ),
+			ARRAY_A
+		) ?: array();
+	}
+
 	public static function unpaid_invoices() {
 		global $wpdb;
 		return $wpdb->get_results( 'SELECT * FROM ' . self::invoices_table() . ' WHERE paid_at = 0', ARRAY_A );

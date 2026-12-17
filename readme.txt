@@ -4,7 +4,7 @@ Tags: invoice, gst, upi, billing, email
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 4.0.0
+Stable tag: 4.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,11 @@ MorasDash contacts an outside service only when you choose that service for send
 **Your own SMTP server.** If you enter SMTP details, emails go to the server you named.
 
 == Changelog ==
+
+= 4.0.1 =
+* Fix: database backups no longer replace every % in your data with a placeholder code.
+* Fix: invoice totals and counts on Overview and Invoices now include every invoice, not only the latest 200.
+* Overview is now limited to administrators, because it shows money figures.
 
 = 4.0.0 =
 * The free plugin is now MorasDash. Paid features moved to the separate MorasDashPro add-on.
