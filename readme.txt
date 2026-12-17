@@ -82,6 +82,9 @@ MorasDash contacts an outside service only when you choose that service for send
 * Cancel an unpaid invoice with a reason: the number stays used and it leaves totals, reminders and GST.
 * Reverse charge invoices: GST shown, payable by the customer. Every tax invoice states whether reverse charge applies.
 * Fix: an invoice that charged no GST (export under LUT, composition) no longer shows GST on its PDF.
+* Payments: record part payments with date, method (UPI, NEFT, cash...), UTR and TDS deducted by the customer. Invoices show what is still owed. Gateway and WooCommerce payments are recorded the same way, once each.
+* TDS deducted by customers, by quarter and section, to check against Form 26AS / AIS.
+* E-invoice (manual): add the IRN, acknowledgement and signed QR after creating the invoice; the PDF prints them. With turnover above Rs 5 crore, B2B and export invoices without an IRN are flagged; above Rs 10 crore, the 30-day reporting limit is flagged.
 
 = 4.0.1 =
 * Fix: database backups no longer replace every % in your data with a placeholder code.

@@ -58,6 +58,7 @@ class MorasDash_Invoice_Model {
 					'irn'          => '',
 					'irn_ack_no'   => '',
 					'irn_ack_date' => '',
+					'irn_qr'       => '',
 				),
 			);
 		}
@@ -65,6 +66,14 @@ class MorasDash_Invoice_Model {
 			return array(
 				'ok'    => false,
 				'error' => 'The IRN must be 64 letters and digits, exactly as shown on the IRP portal.',
+			);
+		}
+		// The signed QR code text from the IRP (a long token). It is printed as the e-invoice QR.
+		$qr = preg_replace( '/\s+/', '', (string) ( $in['irn_qr'] ?? '' ) );
+		if ( strlen( $qr ) > 1400 || ( $qr !== '' && ! preg_match( '/^[A-Za-z0-9._\-+\/=]+$/', $qr ) ) ) {
+			return array(
+				'ok'    => false,
+				'error' => 'The signed QR should be the text from the IRP response (SignedQRCode), up to 1,400 characters.',
 			);
 		}
 		$ack = trim( (string) ( $in['irn_ack_no'] ?? '' ) );
@@ -80,8 +89,28 @@ class MorasDash_Invoice_Model {
 				'irn'          => $irn,
 				'irn_ack_no'   => $ack,
 				'irn_ack_date' => mb_substr( trim( (string) ( $in['irn_ack_date'] ?? '' ) ), 0, 30 ),
+				'irn_qr'       => $qr,
 			),
 		);
+	}
+
+	// E-invoicing turnover bands (aggregate annual turnover). Above Rs 5 crore, B2B and export invoices
+	// need an IRN from the IRP; above Rs 10 crore they must be reported within 30 days of the invoice date.
+	const AATO_BANDS = array( '', 'upto5', '5to10', 'above10' );
+
+	/**
+	 * Pure: e-invoice reminder for an invoice. '' when none is needed, 'missing' when a B2B or export
+	 * invoice has no IRN, 'late' when the 30-day reporting limit (turnover above Rs 10 crore) is near.
+	 */
+	public static function irn_status( array $inv, $tpl, $now ) {
+		$band = (string) ( $tpl['aato'] ?? '' );
+		if ( ! in_array( $band, array( '5to10', 'above10' ), true ) || ! empty( $inv['irn'] ) || (int) ( $inv['cancelled_at'] ?? 0 ) > 0 ) {
+			return '';
+		}
+		if ( trim( (string) ( $inv['customer_gstin'] ?? '' ) ) === '' && empty( $inv['export_type'] ) ) {
+			return ''; // B2C invoices are outside e-invoicing
+		}
+		return ( $band === 'above10' && (int) $now - (int) $inv['created_at'] > 25 * 86400 ) ? 'late' : 'missing';
 	}
 
 	/**
@@ -485,6 +514,7 @@ class MorasDash_Invoice_Model {
 				'show_hsn'        => ! empty( $in['show_hsn'] ),
 				'hsn_digits'      => $hsn_digits,
 				'show_words'      => ! empty( $in['show_words'] ),
+				'aato'            => in_array( (string) ( $in['aato'] ?? '' ), self::AATO_BANDS, true ) ? (string) $in['aato'] : '',
 				'round_off'       => ! empty( $in['round_off'] ),
 				'bottom_order'    => self::bottom_order( $in ),
 				'custom_block'    => self::text_block( $in['custom_block'] ?? '', 800 ),

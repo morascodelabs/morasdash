@@ -139,6 +139,7 @@ class MorasDash_Invoice_Layout {
 
 	private function billing_block( $inv ) {
 		$p = $this->page;
+		$start = $this->y;
 		$p->text( self::L, $this->y, 8, 'BILLED TO', true, $this->accent );
 		$y = $this->y - 14;
 		$p->text( self::L, $y, 11, (string) $inv['customer_name'], true, self::INK );
@@ -166,6 +167,13 @@ class MorasDash_Invoice_Layout {
 			$y -= 11;
 		}
 		$this->y = min( $this->y - 14, $y ) - 10;
+		if ( ! empty( $inv['irn_qr'] ) ) {
+			// E-invoice: the IRP's signed QR, beside the billing block on the right.
+			if ( $this->draw_qr_text( (string) $inv['irn_qr'], $start, 110 ) ) {
+				$p->text_right( self::R, $start - 122, 7, 'E-invoice QR (signed by IRP)', false, self::MUTED );
+				$this->y = min( $this->y, $start - 134 );
+			}
+		}
 	}
 
 	/** Rule 46 endorsement on an export invoice, and the LUT it relies on. Nothing for a sale in India. */
@@ -398,14 +406,17 @@ class MorasDash_Invoice_Layout {
 
 	/** Draws a UPI payment QR as filled squares (vector), with a quiet zone. */
 	private function draw_qr( $inv, $totals, $top ) {
-		$tpl  = $this->tpl;
-		$text = MorasDash_QR::upi_string( $tpl['upi_vpa'], $tpl['company_name'], $totals['total'] / 100, (string) $inv['invoice_no'] );
+		$tpl = $this->tpl;
+		$this->draw_qr_text( MorasDash_QR::upi_string( $tpl['upi_vpa'], $tpl['company_name'], $totals['total'] / 100, (string) $inv['invoice_no'] ), $top, 100 );
+	}
+
+	/** Draws any QR text at the right edge, $size points square. Returns false when it does not fit a QR. */
+	private function draw_qr_text( $text, $top, $size ) {
 		$grid = MorasDash_QR::matrix( $text );
 		if ( ! $grid ) {
-			return;
+			return false;
 		}
 		$n    = count( $grid );
-		$size = 100;
 		$m    = $size / ( $n + 8 );
 		$x0   = self::R - $size;
 		$p    = $this->page;
@@ -413,10 +424,11 @@ class MorasDash_Invoice_Layout {
 		for ( $r = 0; $r < $n; $r++ ) {
 			for ( $c = 0; $c < $n; $c++ ) {
 				if ( ! empty( $grid[ $r ][ $c ] ) ) {
-					$p->rect( $x0 + $c * $m, $top - ( $r + 1 ) * $m, $m, $m, array( 0, 0, 0 ) );
+					$p->rect( $x0 + ( $c + 4 ) * $m, $top - ( $r + 5 ) * $m, $m, $m, array( 0, 0, 0 ) ); // 4-module quiet zone
 				}
 			}
 		}
+		return true;
 	}
 
 	/** Wraps text to a width, returning the lines. */

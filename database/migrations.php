@@ -82,6 +82,7 @@ class MorasDash_Migration {
 			fx_rate decimal(12,4) NOT NULL DEFAULT 0,
 			reverse_charge tinyint(1) unsigned NOT NULL DEFAULT 0,
 			cancelled_at bigint(20) unsigned NOT NULL DEFAULT 0,
+			received bigint(20) unsigned NOT NULL DEFAULT 0,
 			cancel_reason varchar(255) NOT NULL DEFAULT '',
 			payment_link varchar(255) NOT NULL DEFAULT '',
 			payment_link_provider varchar(20) NOT NULL DEFAULT '',
@@ -89,6 +90,7 @@ class MorasDash_Migration {
 			irn varchar(64) NOT NULL DEFAULT '',
 			irn_ack_no varchar(20) NOT NULL DEFAULT '',
 			irn_ack_date varchar(30) NOT NULL DEFAULT '',
+			irn_qr text NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY invoice_no (invoice_no),
 			KEY due_date (due_date)
@@ -112,6 +114,31 @@ class MorasDash_Migration {
 			KEY email (email)
 		) $charset;";
 		dbDelta( $sql );
+
+		// One row per payment (manual, gateway or bank), with any TDS the customer deducted.
+		$payments = $wpdb->prefix . 'morasdash_invoice_payments';
+		$sql      = "CREATE TABLE $payments (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			invoice_id bigint(20) unsigned NOT NULL,
+			amount bigint(20) unsigned NOT NULL DEFAULT 0,
+			tds bigint(20) unsigned NOT NULL DEFAULT 0,
+			tds_section varchar(10) NOT NULL DEFAULT '',
+			tan varchar(10) NOT NULL DEFAULT '',
+			method varchar(12) NOT NULL DEFAULT 'other',
+			reference varchar(64) NOT NULL DEFAULT '',
+			paid_on bigint(20) unsigned NOT NULL DEFAULT 0,
+			note varchar(255) NOT NULL DEFAULT '',
+			source varchar(20) NOT NULL DEFAULT 'manual',
+			external_id varchar(64) NOT NULL,
+			created_at bigint(20) unsigned NOT NULL DEFAULT 0,
+			PRIMARY KEY  (id),
+			UNIQUE KEY source_external (source, external_id),
+			KEY invoice_id (invoice_id),
+			KEY paid_on (paid_on)
+		) $charset;";
+		dbDelta( $sql );
+		// Invoices paid before payments were recorded count as fully received.
+		$wpdb->query( "UPDATE $invoices SET received = amount WHERE paid_at > 0 AND received = 0" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name.
 
 		update_option( 'morasdash_db_version', self::VERSION, false );
 	}

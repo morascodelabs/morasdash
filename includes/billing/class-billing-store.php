@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'MORASDASH_TESTING' ) ) {
 
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- table names come from $wpdb->prefix and plugin constants, never from request data; values are passed through prepare() or format arrays.
 
+require_once __DIR__ . '/class-payments.php';
 require_once __DIR__ . '/class-coupons.php';
 require_once __DIR__ . '/class-pdf.php';
 require_once __DIR__ . '/class-invoice-model.php';
@@ -287,6 +288,7 @@ class MorasDash_Billing_Store {
 				'irn'              => $irn['data']['irn'],
 				'irn_ack_no'       => $irn['data']['irn_ack_no'],
 				'irn_ack_date'     => $irn['data']['irn_ack_date'],
+				'irn_qr'           => $irn['data']['irn_qr'],
 			),
 		);
 	}
@@ -444,7 +446,7 @@ class MorasDash_Billing_Store {
 	 */
 	public static function invoice_totals_rows() {
 		global $wpdb;
-		return $wpdb->get_results( 'SELECT currency, amount, paid_at, due_date, cancelled_at FROM ' . self::invoices_table(), ARRAY_A ) ?: array();
+		return $wpdb->get_results( 'SELECT currency, amount, paid_at, due_date, cancelled_at, received FROM ' . self::invoices_table(), ARRAY_A ) ?: array();
 	}
 
 	/** Every invoice created in [from, to], oldest first. For reports such as GST, so not capped. */
@@ -470,14 +472,48 @@ class MorasDash_Billing_Store {
 		return $wpdb->get_results( 'SELECT * FROM ' . self::invoices_table() . ' WHERE paid_at = 0 AND cancelled_at = 0', ARRAY_A );
 	}
 
-	public static function mark_invoice_paid( $id, $now ) {
+	/**
+	 * Marks an invoice paid by recording a payment for whatever is still owed. $source and
+	 * $external_id identify a gateway or order event, so a repeated event does nothing.
+	 * Returns true when the invoice became paid now.
+	 */
+	public static function mark_invoice_paid( $id, $now, $method = 'other', $source = 'manual', $external_id = '', $reference = '' ) {
+		$inv = self::find_invoice( $id );
+		if ( ! $inv ) {
+			return false;
+		}
+		$owed = MorasDash_Payments::balance( $inv );
+		if ( $owed <= 0 ) {
+			return false;
+		}
+		$pid = MorasDash_Payments::add(
+			(int) $id,
+			array(
+				'amount'    => $owed,
+				'method'    => $method,
+				'reference' => $reference,
+				'paid_on'   => (int) $now,
+			),
+			$now,
+			$source,
+			$external_id
+		);
+		return $pid > 0;
+	}
+
+	/** Saves e-invoice details (IRN, acknowledgement, signed QR) entered after the invoice was made. */
+	public static function set_irn( $id, array $irn ) {
 		global $wpdb;
-		return (bool) $wpdb->update(
+		return false !== $wpdb->update(
 			self::invoices_table(),
-			array( 'paid_at' => (int) $now ),
+			array(
+				'irn'          => $irn['irn'],
+				'irn_ack_no'   => $irn['irn_ack_no'],
+				'irn_ack_date' => $irn['irn_ack_date'],
+				'irn_qr'       => $irn['irn_qr'],
+			),
 			array(
 				'id'           => (int) $id,
-				'paid_at'      => 0,
 				'cancelled_at' => 0,
 			)
 		);
