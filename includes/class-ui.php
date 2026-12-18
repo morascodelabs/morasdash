@@ -7,7 +7,31 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/payments/class-gst-states.php';
+
 class MorasDash_UI {
+
+	/**
+	 * GST state dropdown. $selected may be a code, name or legacy typed text; it is matched to a state.
+	 * When legacy text matches nothing it stays as a selected option, so saving without a choice shows the error.
+	 * $with_export adds "Outside India (export)" for buyers. Escaped here.
+	 */
+	public static function state_select( $name, $selected = '', $with_export = true, $required = false, $id = '' ) {
+		$current = MorasDash_GST_States::name( $selected );
+		$out     = '<select name="' . esc_attr( $name ) . '"' . ( $id !== '' ? ' id="' . esc_attr( $id ) . '"' : '' ) . ( $required ? ' required' : '' ) . ' data-mds-state>';
+		$out    .= '<option value="">' . esc_html__( 'Choose a state', 'morasdash' ) . '</option>';
+		if ( $current === '' && trim( (string) $selected ) !== '' ) {
+			$out .= '<option value="" selected>' . esc_html( (string) $selected ) . ' — ' . esc_html__( 'not recognised, choose again', 'morasdash' ) . '</option>';
+		}
+		foreach ( MorasDash_GST_States::all() as $code => $state ) {
+			if ( $code === MorasDash_GST_States::OUTSIDE_INDIA && ! $with_export ) {
+				continue;
+			}
+			$label = $code === MorasDash_GST_States::OUTSIDE_INDIA ? $state : $state . ' (' . $code . ')';
+			$out  .= '<option value="' . esc_attr( $state ) . '" data-code="' . esc_attr( $code ) . '"' . selected( $current, $state, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		return $out . '</select>';
+	}
 
 	/** Page header: title, one-line lead, and optional action HTML (already escaped by the caller). */
 	public static function head( $title, $lead = '', $actions_html = '' ) {

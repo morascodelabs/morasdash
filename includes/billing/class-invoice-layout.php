@@ -62,6 +62,7 @@ class MorasDash_Invoice_Layout {
 
 		$this->new_page( true, $inv );
 		$this->billing_block( $inv );
+		$this->export_block( $inv );
 		$this->table_header();
 		foreach ( $items as $i => $it ) {
 			$this->item_row( $it, $totals['lines'][ $i ] );
@@ -99,9 +100,22 @@ class MorasDash_Invoice_Layout {
 			if ( ! empty( $this->tpl['gstin'] ) ) {
 				$p->text( self::L, $this->y, 9, 'GSTIN: ' . $this->tpl['gstin'], false, self::MUTED );
 				$this->y -= 11;
+			} else {
+				// An unregistered supplier cannot charge GST or issue a tax invoice.
+				$p->text( self::L, $this->y, 9, 'Supplier not registered under GST', false, self::MUTED );
+				$this->y -= 11;
 			}
 
-			$p->text_right( self::R, 790, 16, 'TAX INVOICE', true, $this->accent );
+			$compo = ! empty( $this->tpl['composition'] );
+			$title = $compo ? 'BILL OF SUPPLY' : ( ! empty( $this->tpl['gstin'] ) ? 'TAX INVOICE' : 'INVOICE' );
+			$p->text_right( self::R, 790, 16, $title, true, $this->accent );
+			if ( ! empty( $inv['cancelled_at'] ) ) {
+				$p->text( 230, 790, 16, 'CANCELLED', true, MorasDash_PDF::rgb( '#B91C1C' ) );
+			}
+			if ( $compo ) {
+				// Wording required at the top of a composition taxpayer's bill of supply.
+				$p->text_right( self::R, 806, 7, 'Composition taxable person, not eligible to collect tax on supplies', false, self::MUTED );
+			}
 			$p->text_right( self::R, 774, 9, 'Invoice no: ' . $inv['invoice_no'] );
 			$p->text_right( self::R, 762, 9, 'Issued: ' . gmdate( 'j M Y', (int) $inv['created_at'] ) );
 			$p->text_right( self::R, 750, 9, 'Due: ' . gmdate( 'j M Y', (int) $inv['due_date'] ) );
@@ -125,6 +139,7 @@ class MorasDash_Invoice_Layout {
 
 	private function billing_block( $inv ) {
 		$p = $this->page;
+		$start = $this->y;
 		$p->text( self::L, $this->y, 8, 'BILLED TO', true, $this->accent );
 		$y = $this->y - 14;
 		$p->text( self::L, $y, 11, (string) $inv['customer_name'], true, self::INK );
@@ -137,11 +152,46 @@ class MorasDash_Invoice_Layout {
 			$p->text( self::L, $y, 9, $ln, false, self::MUTED );
 			$y -= 11;
 		}
+		if ( ! empty( $inv['customer_gstin'] ) ) {
+			$p->text( self::L, $y, 9, 'GSTIN: ' . $inv['customer_gstin'], false, self::INK );
+			$y -= 11;
+		}
+		if ( ! empty( $inv['customer_country'] ) ) {
+			$p->text( self::L, $y, 9, 'Country of destination: ' . $inv['customer_country'], false, self::MUTED );
+			$y -= 11;
+		}
 		if ( ! empty( $inv['customer_state'] ) ) {
-			$p->text( self::L, $y, 9, 'State: ' . $inv['customer_state'], false, self::MUTED );
+			// "Karnataka (29)" for a recognised state; older invoices with typed text print it as typed.
+			$pos = MorasDash_GST_States::label( $inv['customer_state'] );
+			$p->text( self::L, $y, 9, 'Place of supply: ' . ( $pos !== '' ? $pos : $inv['customer_state'] ), false, self::MUTED );
 			$y -= 11;
 		}
 		$this->y = min( $this->y - 14, $y ) - 10;
+		if ( ! empty( $inv['irn_qr'] ) ) {
+			// E-invoice: the IRP's signed QR, beside the billing block on the right.
+			if ( $this->draw_qr_text( (string) $inv['irn_qr'], $start, 110 ) ) {
+				$p->text_right( self::R, $start - 122, 7, 'E-invoice QR (signed by IRP)', false, self::MUTED );
+				$this->y = min( $this->y, $start - 134 );
+			}
+		}
+	}
+
+	/** Rule 46 endorsement on an export invoice, and the LUT it relies on. Nothing for a sale in India. */
+	private function export_block( $inv ) {
+		$type = (string) ( $inv['export_type'] ?? '' );
+		if ( ! isset( MorasDash_Invoice_Model::EXPORT_ENDORSEMENT[ $type ] ) ) {
+			return;
+		}
+		foreach ( $this->lines( MorasDash_Invoice_Model::EXPORT_ENDORSEMENT[ $type ], 495, 8 ) as $ln ) {
+			$this->page->text( self::L, $this->y, 8, $ln, true, $this->accent );
+			$this->y -= 10;
+		}
+		if ( $type === 'WOPAY' && MorasDash_Invoice_Model::lut_valid( $this->tpl, (int) $inv['created_at'] ) ) { // the LUT of the invoice's own year
+			$fy = MorasDash_Invoice_Model::fy_label( (int) ( $this->tpl['lut_fy'] ?? 0 ) );
+			$this->page->text( self::L, $this->y, 8, 'LUT ARN: ' . $this->tpl['lut_arn'] . ' (FY ' . $fy . ')', false, self::MUTED );
+			$this->y -= 10;
+		}
+		$this->y -= 8;
 	}
 
 	/** Column positions. With HSN/SAC shown, the description column is narrower. */
@@ -199,7 +249,7 @@ class MorasDash_Invoice_Layout {
 		if ( $this->show_hsn && ! empty( $it['hsn'] ) ) {
 			$p->text( $c['hsn'], $top, 9, (string) $it['hsn'], false, self::MUTED );
 		}
-		$p->text_right( $c['qty'], $top, 9, (string) (int) ( $it['qty'] ?? 1 ) );
+		$p->text_right( $c['qty'], $top, 9, MorasDash_Invoice_Model::qty_label( $it ) );
 		$p->text_right( $c['rate'], $top, 9, ( $this->fmt )( (int) ( $it['rate'] ?? 0 ), $this->cur ) );
 		$p->text_right( $c['amt'], $top, 9, ( $this->fmt )( (int) $amount, $this->cur ) );
 		$this->y = $top - $h;
@@ -221,6 +271,9 @@ class MorasDash_Invoice_Layout {
 				$rows[] = array( 'SGST ' . $half . '%', $g['sgst'] );
 			}
 		}
+		if ( ! empty( $t['round_off'] ) ) {
+			$rows[] = array( 'Round off', $t['round_off'] );
+		}
 		$need = 40 + 15 * count( $rows ) + 30;
 		if ( $this->y - $need < self::BOTTOM ) {
 			$this->new_page( false );
@@ -229,13 +282,34 @@ class MorasDash_Invoice_Layout {
 		$this->y -= 10;
 		foreach ( $rows as $r ) {
 			$p->text_right( 440, $this->y, 9, $r[0] );
-			$p->text_right( self::R - 6, $this->y, 9, ( $this->fmt )( (int) $r[1], $inv['currency'] ) );
+			$p->text_right( self::R - 6, $this->y, 9, ( (int) $r[1] < 0 ? '-' : '' ) . ( $this->fmt )( abs( (int) $r[1] ), $inv['currency'] ) );
 			$this->y -= 15;
 		}
 		$p->line( 380, $this->y + 9, self::R, $this->y + 9, 0.8, $this->accent );
-		$p->text_right( 440, $this->y - 2, 11, 'Total', true, self::INK );
+		$p->text_right( 440, $this->y - 2, 11, ! empty( $t['reverse'] ) ? 'Total payable' : 'Total', true, self::INK );
 		$p->text_right( self::R - 6, $this->y - 2, 11, ( $this->fmt )( (int) $t['total'], $inv['currency'] ), true, $this->accent );
 		$this->y -= 26;
+
+		$fx = (float) ( $inv['fx_rate'] ?? 0 );
+		if ( $fx > 0 && strtoupper( (string) $inv['currency'] ) !== 'INR' ) {
+			$inr = function ( $minor ) use ( $fx ) {
+				return MorasDash_GST::format_inr( (int) round( $minor * $fx ) );
+			};
+			$line = 'Exchange rate: 1 ' . $inv['currency'] . ' = Rs ' . rtrim( rtrim( number_format( $fx, 4, '.', '' ), '0' ), '.' )
+				. '.  In rupees: taxable value ' . $inr( $t['subtotal'] ) . ', GST ' . $inr( $t['tax'] ) . ', total ' . $inr( $t['total'] ) . '.';
+			foreach ( $this->lines( $line, 495, 8 ) as $ln ) {
+				$p->text( self::L, $this->y, 8, $ln, false, self::MUTED );
+				$this->y -= 10;
+			}
+			$this->y -= 6;
+		}
+
+		if ( ! empty( $this->tpl['gstin'] ) && empty( $this->tpl['composition'] ) ) {
+			// Rule 46(p): a tax invoice states whether tax is payable on reverse charge.
+			$rc = ! empty( $t['reverse'] ) ? 'Tax payable on reverse charge: Yes. The GST shown is payable by the recipient.' : 'Tax payable on reverse charge: No';
+			$p->text( self::L, $this->y, 8, $rc, ! empty( $t['reverse'] ), self::INK );
+			$this->y -= 14;
+		}
 
 		if ( ! empty( $this->tpl['show_words'] ) ) {
 			$words = MorasDash_Invoice_Model::amount_in_words( $t['total'], $inv['currency'] );
@@ -332,14 +406,17 @@ class MorasDash_Invoice_Layout {
 
 	/** Draws a UPI payment QR as filled squares (vector), with a quiet zone. */
 	private function draw_qr( $inv, $totals, $top ) {
-		$tpl  = $this->tpl;
-		$text = MorasDash_QR::upi_string( $tpl['upi_vpa'], $tpl['company_name'], $totals['total'] / 100, (string) $inv['invoice_no'] );
+		$tpl = $this->tpl;
+		$this->draw_qr_text( MorasDash_QR::upi_string( $tpl['upi_vpa'], $tpl['company_name'], $totals['total'] / 100, (string) $inv['invoice_no'] ), $top, 100 );
+	}
+
+	/** Draws any QR text at the right edge, $size points square. Returns false when it does not fit a QR. */
+	private function draw_qr_text( $text, $top, $size ) {
 		$grid = MorasDash_QR::matrix( $text );
 		if ( ! $grid ) {
-			return;
+			return false;
 		}
 		$n    = count( $grid );
-		$size = 100;
 		$m    = $size / ( $n + 8 );
 		$x0   = self::R - $size;
 		$p    = $this->page;
@@ -347,10 +424,11 @@ class MorasDash_Invoice_Layout {
 		for ( $r = 0; $r < $n; $r++ ) {
 			for ( $c = 0; $c < $n; $c++ ) {
 				if ( ! empty( $grid[ $r ][ $c ] ) ) {
-					$p->rect( $x0 + $c * $m, $top - ( $r + 1 ) * $m, $m, $m, array( 0, 0, 0 ) );
+					$p->rect( $x0 + ( $c + 4 ) * $m, $top - ( $r + 5 ) * $m, $m, $m, array( 0, 0, 0 ) ); // 4-module quiet zone
 				}
 			}
 		}
+		return true;
 	}
 
 	/** Wraps text to a width, returning the lines. */

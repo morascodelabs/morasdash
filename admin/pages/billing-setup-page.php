@@ -334,6 +334,7 @@ $saved_hint = function ( $key ) use ( $keys_set ) {
 				<label class="mds-field"><span><?php esc_html_e( 'Email (required)', 'morasdash' ); ?></span><input name="col_email" value="<?php echo esc_attr( $conn['cols']['email'] ?? '' ); ?>"></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Address', 'morasdash' ); ?></span><input name="col_address" value="<?php echo esc_attr( $conn['cols']['address'] ?? '' ); ?>"></label>
 				<label class="mds-field"><span><?php esc_html_e( 'State', 'morasdash' ); ?></span><input name="col_state" value="<?php echo esc_attr( $conn['cols']['state'] ?? '' ); ?>"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'GSTIN (optional)', 'morasdash' ); ?></span><input name="col_gstin" value="<?php echo esc_attr( $conn['cols']['gstin'] ?? '' ); ?>"></label>
 			</div>
 			<div class="mds-form-actions mds-mt">
 				<button class="button button-primary" type="submit"><?php esc_html_e( 'Save database settings', 'morasdash' ); ?></button>
@@ -358,12 +359,13 @@ $saved_hint = function ( $key ) use ( $keys_set ) {
 		<?php $customers = MorasDash_Customers::list_customers( 200 ); ?>
 		<?php if ( $customers ) : ?>
 			<div class="mds-scroll mds-scroll--cards"><table class="widefat striped mds-cards">
-				<thead><tr><th><?php esc_html_e( 'Name', 'morasdash' ); ?></th><th><?php esc_html_e( 'Email', 'morasdash' ); ?></th><th><?php esc_html_e( 'State', 'morasdash' ); ?></th><th><?php esc_html_e( 'Source', 'morasdash' ); ?></th></tr></thead>
+				<thead><tr><th><?php esc_html_e( 'Name', 'morasdash' ); ?></th><th><?php esc_html_e( 'Email', 'morasdash' ); ?></th><th><?php esc_html_e( 'State', 'morasdash' ); ?></th><th><?php esc_html_e( 'GSTIN', 'morasdash' ); ?></th><th><?php esc_html_e( 'Source', 'morasdash' ); ?></th></tr></thead>
 				<tbody><?php foreach ( $customers as $c ) : ?>
 					<tr>
 						<td data-label="<?php esc_attr_e( 'Name', 'morasdash' ); ?>"><?php echo esc_html( $c['name'] ); ?></td>
 						<td data-label="<?php esc_attr_e( 'Email', 'morasdash' ); ?>"><?php echo esc_html( $c['email'] ); ?></td>
 						<td data-label="<?php esc_attr_e( 'State', 'morasdash' ); ?>"><?php echo esc_html( $c['state'] ); ?></td>
+						<td data-label="<?php esc_attr_e( 'GSTIN', 'morasdash' ); ?>"><?php echo esc_html( $c['gstin'] ?? '' ); ?></td>
 						<td data-label="<?php esc_attr_e( 'Source', 'morasdash' ); ?>"><?php echo esc_html( $c['source'] ); ?></td>
 					</tr>
 				<?php endforeach; ?></tbody>
