@@ -28,6 +28,8 @@ class MorasDash_Settings {
 			'disable_emojis'   => array( 'bool', 0 ),
 			'disable_embeds'   => array( 'bool', 0 ),
 			'limit_heartbeat'  => array( 'bool', 0 ),
+			'app_access'       => array( 'bool', 1 ),
+			'app_origins'      => array( 'textarea', '' ),
 		);
 		// The paid add-on registers its own fields (AI, webhooks) through this filter.
 		$extra = function_exists( 'apply_filters' ) ? apply_filters( 'morasdash_settings_schema', array() ) : array();
