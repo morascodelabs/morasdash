@@ -15,6 +15,9 @@ $msg    = isset( $_GET['morasdash_msg'] ) ? sanitize_text_field( wp_unslash( $_G
 $messages = array(
 	'coupon_saved'       => array( 'success', __( 'Coupon saved.', 'morasdash' ) ),
 	'invoice_saved'      => array( 'success', __( 'Invoice created.', 'morasdash' ) ),
+	'invoice_cancelled'  => array( 'success', __( 'Invoice cancelled. Its number stays used.', 'morasdash' ) ),
+	'irn_saved'          => array( 'success', __( 'E-invoice details saved. The PDF now shows the IRN and its QR.', 'morasdash' ) ),
+	'payment_saved'      => array( 'success', __( 'Payment recorded. The invoice is part paid.', 'morasdash' ) ),
 	'template_saved'     => array( 'success', __( 'Template saved.', 'morasdash' ) ),
 	'template_default'   => array( 'success', __( 'Default template updated.', 'morasdash' ) ),
 	'template_deleted'   => array( 'success', __( 'Template deleted. Invoices already issued keep their own tax and totals.', 'morasdash' ) ),
@@ -119,7 +122,18 @@ $tab_url = function ( $args = array() ) {
 				<label class="mds-field"><span><?php esc_html_e( 'Customer name', 'morasdash' ); ?></span><input type="text" name="customer_name"></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Email', 'morasdash' ); ?></span><input type="email" name="customer_email"></label>
 				<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Customer address', 'morasdash' ); ?></span><textarea name="customer_address" rows="2"></textarea></label>
-				<label class="mds-field"><span><?php esc_html_e( 'Customer state (for GST)', 'morasdash' ); ?></span><input type="text" name="customer_state" placeholder="Maharashtra"></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Customer state (place of supply)', 'morasdash' ); ?></span><?php echo MorasDash_UI::state_select( 'customer_state' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
+					<small class="description"><?php esc_html_e( 'Decides CGST and SGST or IGST. Leave blank to use the state in the customer GSTIN.', 'morasdash' ); ?></small></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Customer GSTIN (B2B, optional)', 'morasdash' ); ?></span><input type="text" name="customer_gstin" maxlength="15" autocapitalize="characters" spellcheck="false" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" placeholder="29ABCDE1234F1ZW"></label>
+				<label class="mds-check"><input type="checkbox" name="reverse_charge" value="1"> <span><?php esc_html_e( 'Reverse charge: the customer pays the GST (B2B only)', 'morasdash' ); ?></span></label>
+				<label class="mds-field"><span><?php esc_html_e( 'Exchange rate (₹ per 1 unit, foreign currency only)', 'morasdash' ); ?></span><input type="text" name="fx_rate" inputmode="decimal" placeholder="83.25"></label>
+				<label class="mds-field" data-mds-export><span><?php esc_html_e( 'Country (exports only)', 'morasdash' ); ?></span><input type="text" name="customer_country" maxlength="60" autocomplete="country-name" placeholder="<?php esc_attr_e( 'United States', 'morasdash' ); ?>"></label>
+				<label class="mds-field" data-mds-export><span><?php esc_html_e( 'Export tax', 'morasdash' ); ?></span>
+					<select name="export_mode">
+						<option value="auto"><?php esc_html_e( 'Automatic: under LUT if the template has one for this year', 'morasdash' ); ?></option>
+						<option value="lut"><?php esc_html_e( 'Under LUT, without IGST', 'morasdash' ); ?></option>
+						<option value="igst"><?php esc_html_e( 'With IGST', 'morasdash' ); ?></option>
+					</select></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Template', 'morasdash' ); ?></span>
 					<select name="template_id">
 						<?php
@@ -133,7 +147,7 @@ $tab_url = function ( $args = array() ) {
 
 				<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Line items', 'morasdash' ); ?></span>
 					<textarea name="items" rows="4" placeholder="Website design | 1 | 50000&#10;Hosting | 12 | 999"></textarea>
-					<small class="description"><?php esc_html_e( 'One line per item: description | quantity | rate. Rates are in major units, such as 999.50. Tax is added from the template.', 'morasdash' ); ?></small></label>
+					<small class="description"><?php esc_html_e( 'One line per item: description | quantity | rate, optionally | GST % | HSN/SAC. Quantity may have decimals and a unit, such as 2.5 hrs. Rates are in major units, such as 999.50. Tax is added from the template.', 'morasdash' ); ?></small></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Or a single amount', 'morasdash' ); ?></span><input type="text" name="amount" placeholder="1500.00"></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Description (single amount)', 'morasdash' ); ?></span><input type="text" name="description" maxlength="255"></label>
 				<label class="mds-field"><span><?php esc_html_e( 'Currency', 'morasdash' ); ?></span><input type="text" name="currency" value="INR" maxlength="3" required></label>
@@ -167,6 +181,7 @@ $tab_url = function ( $args = array() ) {
 					'unpaid'  => __( 'Unpaid', 'morasdash' ),
 					'overdue' => __( 'Overdue', 'morasdash' ),
 					'paid'    => __( 'Paid', 'morasdash' ),
+					'cancelled' => __( 'Cancelled', 'morasdash' ),
 				);
 				foreach ( $filter_labels as $value => $label ) :
 					$url_args = array(
@@ -195,6 +210,7 @@ $tab_url = function ( $args = array() ) {
 							'paid'    => array( 'mds-pill-success', __( 'Paid', 'morasdash' ) ),
 							'overdue' => array( 'mds-pill-danger', __( 'Overdue', 'morasdash' ) ),
 							'unpaid'  => array( 'mds-pill-warning', __( 'Unpaid', 'morasdash' ) ),
+							'cancelled' => array( 'mds-pill-muted', __( 'Cancelled', 'morasdash' ) ),
 						);
 						?>
 						<tr>
@@ -202,7 +218,15 @@ $tab_url = function ( $args = array() ) {
 							<td data-label="<?php esc_attr_e( 'Customer', 'morasdash' ); ?>"><?php echo esc_html( $inv['customer_name'] ); ?><br><span class="description"><?php echo esc_html( $inv['customer_email'] ); ?></span></td>
 							<td data-label="<?php esc_attr_e( 'Amount', 'morasdash' ); ?>" class="mds-amount"><?php echo esc_html( MorasDash_Money::format( (int) $inv['amount'], $inv['currency'] ) ); ?></td>
 							<td data-label="<?php esc_attr_e( 'Due', 'morasdash' ); ?>"><?php echo esc_html( gmdate( 'j M Y', (int) $inv['due_date'] ) ); ?></td>
-							<td data-label="<?php esc_attr_e( 'Status', 'morasdash' ); ?>"><span class="mds-pill <?php echo esc_attr( $pills[ $state ][0] ); ?>"><?php echo esc_html( $pills[ $state ][1] ); ?></span></td>
+							<td data-label="<?php esc_attr_e( 'Status', 'morasdash' ); ?>"><span class="mds-pill <?php echo esc_attr( $pills[ $state ][0] ); ?>"><?php echo esc_html( $pills[ $state ][1] ); ?></span>
+								<?php $mds_irn = MorasDash_Invoice_Model::irn_status( $inv, MorasDash_Billing_Store::get_template( (string) $inv['template_id'] ), $now ); ?>
+								<?php if ( $mds_irn !== '' ) : ?>
+									<br><span class="mds-pill <?php echo $mds_irn === 'late' ? 'mds-pill-danger' : 'mds-pill-warning'; ?>"><?php echo esc_html( $mds_irn === 'late' ? __( 'IRN due: 30-day limit', 'morasdash' ) : __( 'IRN missing', 'morasdash' ) ); ?></span>
+								<?php endif; ?>
+								<?php if ( in_array( $state, array( 'unpaid', 'overdue' ), true ) && (int) ( $inv['received'] ?? 0 ) > 0 ) : ?>
+									<br><span class="description"><?php echo esc_html( sprintf( /* translators: %s: amount still owed */ __( 'Part paid, %s owed', 'morasdash' ), MorasDash_Money::format( MorasDash_Payments::balance( $inv ), $inv['currency'] ) ) ); ?></span>
+								<?php endif; ?>
+							</td>
 							<td class="mds-row-actions">
 								<a class="button button-small" target="_blank" rel="noopener" href="
 								<?php
@@ -221,7 +245,7 @@ $tab_url = function ( $args = array() ) {
 								?>
 																									"><?php esc_html_e( 'PDF', 'morasdash' ); ?></a>
 								<?php do_action( 'morasdash_invoice_row_actions', $inv ); ?>
-								<?php if ( ! (int) $inv['paid_at'] ) : ?>
+								<?php if ( ! (int) $inv['paid_at'] && ! (int) ( $inv['cancelled_at'] ?? 0 ) ) : ?>
 									<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-inline">
 										<input type="hidden" name="action" value="morasdash_billing_action">
 										<input type="hidden" name="op" value="email_invoice">
@@ -236,6 +260,57 @@ $tab_url = function ( $args = array() ) {
 										<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
 										<button type="submit" class="button button-small"><?php esc_html_e( 'Mark paid', 'morasdash' ); ?></button>
 									</form>
+									<details class="mds-inline mds-pay">
+										<summary class="button button-small"><?php esc_html_e( 'Record payment', 'morasdash' ); ?></summary>
+										<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-form-grid">
+											<input type="hidden" name="action" value="morasdash_billing_action">
+											<input type="hidden" name="op" value="record_payment">
+											<input type="hidden" name="id" value="<?php echo esc_attr( $id ); ?>">
+											<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
+											<label class="mds-field"><span><?php esc_html_e( 'Amount received', 'morasdash' ); ?></span><input type="text" name="amount" inputmode="decimal" required value="<?php echo esc_attr( number_format( MorasDash_Payments::balance( $inv ) / 100, 2, '.', '' ) ); ?>"></label>
+											<label class="mds-field"><span><?php esc_html_e( 'Date received', 'morasdash' ); ?></span><input type="date" name="paid_on" value="<?php echo esc_attr( gmdate( 'Y-m-d', $now + 19800 ) ); ?>"></label>
+											<label class="mds-field"><span><?php esc_html_e( 'Method', 'morasdash' ); ?></span><select name="method">
+												<?php foreach ( MorasDash_Payments::METHODS as $mv => $ml ) : ?>
+													<option value="<?php echo esc_attr( $mv ); ?>"><?php echo esc_html( $ml ); ?></option>
+												<?php endforeach; ?>
+											</select></label>
+											<label class="mds-field"><span><?php esc_html_e( 'UTR or reference', 'morasdash' ); ?></span><input type="text" name="reference" maxlength="64"></label>
+											<label class="mds-field"><span><?php esc_html_e( 'TDS deducted by customer', 'morasdash' ); ?></span><input type="text" name="tds" inputmode="decimal" placeholder="0"></label>
+											<label class="mds-field"><span><?php esc_html_e( 'TDS section', 'morasdash' ); ?></span><select name="tds_section">
+												<?php foreach ( MorasDash_Payments::TDS_SECTIONS as $sec ) : ?>
+													<option value="<?php echo esc_attr( $sec ); ?>" <?php selected( $sec, '194J' ); ?>><?php echo esc_html( $sec === 'other' ? __( 'Other', 'morasdash' ) : $sec ); ?></option>
+												<?php endforeach; ?>
+											</select></label>
+											<label class="mds-field"><span><?php esc_html_e( "Customer's TAN (optional)", 'morasdash' ); ?></span><input type="text" name="tan" maxlength="10" autocapitalize="characters"></label>
+											<button type="submit" class="button button-small button-primary"><?php esc_html_e( 'Save payment', 'morasdash' ); ?></button>
+										</form>
+									</details>
+									<details class="mds-inline mds-irn">
+										<summary class="button button-small"><?php esc_html_e( 'E-invoice', 'morasdash' ); ?></summary>
+										<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="mds-form-grid">
+											<input type="hidden" name="action" value="morasdash_billing_action">
+											<input type="hidden" name="op" value="set_irn">
+											<input type="hidden" name="id" value="<?php echo esc_attr( $id ); ?>">
+											<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
+											<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'IRN (64 characters, from the IRP)', 'morasdash' ); ?></span><input type="text" name="irn" maxlength="64" required spellcheck="false" value="<?php echo esc_attr( $inv['irn'] ?? '' ); ?>"></label>
+											<label class="mds-field"><span><?php esc_html_e( 'Ack no', 'morasdash' ); ?></span><input type="text" name="irn_ack_no" maxlength="20" inputmode="numeric" value="<?php echo esc_attr( $inv['irn_ack_no'] ?? '' ); ?>"></label>
+											<label class="mds-field"><span><?php esc_html_e( 'Ack date', 'morasdash' ); ?></span><input type="text" name="irn_ack_date" maxlength="30" placeholder="2026-12-17 14:05" value="<?php echo esc_attr( $inv['irn_ack_date'] ?? '' ); ?>"></label>
+											<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Signed QR text (SignedQRCode)', 'morasdash' ); ?></span><textarea name="irn_qr" rows="3" spellcheck="false"><?php echo esc_textarea( $inv['irn_qr'] ?? '' ); ?></textarea></label>
+											<button type="submit" class="button button-small button-primary"><?php esc_html_e( 'Save e-invoice details', 'morasdash' ); ?></button>
+										</form>
+									</details>
+									<details class="mds-inline mds-cancel">
+										<summary class="button button-small button-link-delete"><?php esc_html_e( 'Cancel', 'morasdash' ); ?></summary>
+										<form method="post" action="<?php echo esc_url( $post_url ); ?>">
+											<input type="hidden" name="action" value="morasdash_billing_action">
+											<input type="hidden" name="op" value="cancel_invoice">
+											<input type="hidden" name="id" value="<?php echo esc_attr( $id ); ?>">
+											<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( $nonce ); ?>">
+											<label class="mds-field"><span><?php esc_html_e( 'Reason', 'morasdash' ); ?></span><input type="text" name="reason" required maxlength="255" placeholder="<?php esc_attr_e( 'Wrong amount; reissued as a new invoice', 'morasdash' ); ?>"></label>
+											<button type="submit" class="button button-small"><?php esc_html_e( 'Cancel invoice', 'morasdash' ); ?></button>
+											<p class="description"><?php esc_html_e( 'The number stays used. The invoice leaves totals, reminders and the GST summary. This cannot be undone.', 'morasdash' ); ?></p>
+										</form>
+									</details>
 								<?php endif; ?>
 							</td>
 						</tr>
@@ -250,6 +325,34 @@ $tab_url = function ( $args = array() ) {
 			<?php endif; ?>
 		</div>
 
+		<?php
+		$mds_fy     = MorasDash_Invoice_Model::fy_of( $now );
+		$mds_from   = gmmktime( 0, 0, 0, 4, 1, $mds_fy ) - 19800;
+		$mds_tds    = MorasDash_Payments::tds_by_quarter( MorasDash_Payments::tds_between( $mds_from, $now ) );
+		$mds_tdsany = array_sum( array_column( $mds_tds, 'count' ) ) > 0;
+		?>
+		<?php if ( $mds_tdsany ) : ?>
+			<div class="morasdash-card">
+				<h2><?php echo esc_html( sprintf( /* translators: %s: financial year such as 2026-27 */ __( 'TDS deducted by customers, FY %s', 'morasdash' ), MorasDash_Invoice_Model::fy_label( $mds_fy ) ) ); ?></h2>
+				<div class="mds-scroll"><table class="widefat striped">
+					<thead><tr><th><?php esc_html_e( 'Quarter', 'morasdash' ); ?></th><th><?php esc_html_e( 'Payments', 'morasdash' ); ?></th><th><?php esc_html_e( 'TDS', 'morasdash' ); ?></th><th><?php esc_html_e( 'By section', 'morasdash' ); ?></th></tr></thead>
+					<tbody>
+					<?php foreach ( $mds_tds as $q => $row ) : ?>
+						<tr><td><?php echo esc_html( $q ); ?></td><td><?php echo (int) $row['count']; ?></td><td><?php echo esc_html( MorasDash_GST::format_inr( $row['tds'] ) ); ?></td><td>
+							<?php
+							$mds_parts = array();
+							foreach ( $row['sections'] as $sec => $amt ) {
+								$mds_parts[] = $sec . ': ' . MorasDash_GST::format_inr( $amt );
+							}
+							echo esc_html( implode( ', ', $mds_parts ) );
+							?>
+						</td></tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table></div>
+				<p class="description"><?php esc_html_e( 'Check these against Form 26AS or AIS each quarter, and ask customers for Form 16A. TDS counts as received on the invoice.', 'morasdash' ); ?></p>
+			</div>
+		<?php endif; ?>
 	<?php elseif ( $tab === 'templates' ) : ?>
 
 		<div class="morasdash-card">
@@ -325,9 +428,21 @@ $tab_url = function ( $args = array() ) {
 						<label class="mds-field"><span><?php esc_html_e( 'Accent colour', 'morasdash' ); ?></span><input type="color" name="accent" value="#0F766E" class="mds-color"></label>
 						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Business name on invoices', 'morasdash' ); ?></span><input type="text" name="company_name" maxlength="120" required></label>
 						<label class="mds-field mds-field--wide"><span><?php esc_html_e( 'Business address', 'morasdash' ); ?></span><textarea name="company_address" rows="3"></textarea></label>
-						<label class="mds-field"><span><?php esc_html_e( 'GSTIN (optional)', 'morasdash' ); ?></span><input type="text" name="gstin" maxlength="15" placeholder="29ABCDE1234F1Z5"></label>
-						<label class="mds-field"><span><?php esc_html_e( 'Your state', 'morasdash' ); ?></span><input type="text" name="seller_state" maxlength="40" placeholder="Karnataka"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'GSTIN (optional)', 'morasdash' ); ?></span><input type="text" name="gstin" maxlength="15" placeholder="29ABCDE1234F1ZW"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'Your state', 'morasdash' ); ?></span><?php echo MorasDash_UI::state_select( 'seller_state', '', false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?></label>
+						<label class="mds-check mds-field--wide"><input type="checkbox" name="composition" value="1"> <span><?php esc_html_e( 'I am under the GST composition scheme (bill of supply, no GST charged, sales within my state only)', 'morasdash' ); ?></span></label>
+						<label class="mds-field"><span><?php esc_html_e( 'LUT ARN (exports, optional)', 'morasdash' ); ?></span><input type="text" name="lut_arn" maxlength="20" spellcheck="false" autocapitalize="characters"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'LUT financial year', 'morasdash' ); ?></span>
+							<select name="lut_fy">
+								<?php $mds_fy = MorasDash_Invoice_Model::fy_of( time() ); ?>
+								<?php foreach ( array( $mds_fy, $mds_fy + 1, $mds_fy - 1 ) as $mds_y ) : ?>
+									<option value="<?php echo (int) $mds_y; ?>"><?php echo esc_html( MorasDash_Invoice_Model::fy_label( $mds_y ) ); ?></option>
+								<?php endforeach; ?>
+							</select>
+							<small class="description"><?php esc_html_e( 'With a Letter of Undertaking, invoices to customers outside India carry no IGST. An LUT is valid for one financial year.', 'morasdash' ); ?></small></label>
 						<label class="mds-field"><span><?php esc_html_e( 'GST rate %', 'morasdash' ); ?></span><input type="text" name="tax_rate" value="0" placeholder="18"></label>
+						<label class="mds-field"><span><?php esc_html_e( 'Turnover last year (for e-invoicing)', 'morasdash' ); ?></span>
+							<select name="aato"><option value=""><?php esc_html_e( 'Not set', 'morasdash' ); ?></option><option value="upto5"><?php esc_html_e( 'Up to ₹5 crore', 'morasdash' ); ?></option><option value="5to10"><?php esc_html_e( '₹5 to 10 crore: IRN needed for B2B and exports', 'morasdash' ); ?></option><option value="above10"><?php esc_html_e( 'Above ₹10 crore: IRN within 30 days', 'morasdash' ); ?></option></select></label>
 						<label class="mds-field"><span><?php esc_html_e( 'HSN/SAC digits required', 'morasdash' ); ?></span>
 							<select name="hsn_digits"><option value="4">4</option><option value="6">6</option><option value="8">8</option></select>
 							<small class="description"><?php esc_html_e( 'GST rules set how many digits you must show for your turnover. Items with fewer digits are rejected.', 'morasdash' ); ?></small></label>
@@ -340,6 +455,7 @@ $tab_url = function ( $args = array() ) {
 						<div class="mds-field mds-field--wide mds-checks">
 							<label class="mds-check"><input type="checkbox" name="show_hsn" value="1"> <span><?php esc_html_e( 'Show the HSN/SAC column', 'morasdash' ); ?></span></label>
 							<label class="mds-check"><input type="checkbox" name="show_words" value="1" checked> <span><?php esc_html_e( 'Show the amount in words', 'morasdash' ); ?></span></label>
+							<label class="mds-check"><input type="checkbox" name="round_off" value="1"> <span><?php esc_html_e( 'Round INR totals to the nearest rupee (shows a round-off line)', 'morasdash' ); ?></span></label>
 							<label class="mds-check"><input type="checkbox" name="make_default" value="1"> <span><?php esc_html_e( 'Make this the default template', 'morasdash' ); ?></span></label>
 						</div>
 					</div>

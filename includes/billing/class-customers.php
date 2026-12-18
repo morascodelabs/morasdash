@@ -29,7 +29,7 @@ class MorasDash_Customers {
 	const CRON_SYNC        = 'morasdash_customers_sync';
 	const MAX_IMPORT       = 5000; // rows per import run; the admin is told when the table has more
 	const IDENT            = '/^[A-Za-z_][A-Za-z0-9_\-]{0,63}$/'; // letters, digits, _ and -; always quoted before use
-	const FIELDS           = array( 'id', 'name', 'email', 'address', 'state' );
+	const FIELDS           = array( 'id', 'name', 'email', 'address', 'state', 'gstin' );
 
 	public static function table() {
 		global $wpdb;
@@ -159,6 +159,18 @@ class MorasDash_Customers {
 		);
 	}
 
+	/** Pure: a state as its official GST name, or the original text (40 characters) when it is not recognised. */
+	public static function state( $value ) {
+		$name = MorasDash_GST_States::name( $value );
+		return $name !== '' ? $name : mb_substr( trim( (string) $value ), 0, 40 );
+	}
+
+	/** Pure: a valid GSTIN in capitals, or '' (an invalid one is dropped rather than blocking the import). */
+	public static function gstin( $value ) {
+		$g = strtoupper( preg_replace( '/\s+/', '', (string) $value ) );
+		return MorasDash_GST_States::gstin_valid( $g ) ? $g : '';
+	}
+
 	/** Pure: a lowercased, validated email, or null. */
 	public static function clean_email( $value ) {
 		$email = strtolower( trim( (string) $value ) );
@@ -180,7 +192,8 @@ class MorasDash_Customers {
 			'name'         => $name,
 			'email'        => $email,
 			'address'      => MorasDash_Invoice_Model::text_block( $row['address'] ?? '', 400 ),
-			'state'        => mb_substr( trim( (string) ( $row['state'] ?? '' ) ), 0, 40 ),
+			'state'        => self::state( $row['state'] ?? '' ),
+			'gstin'        => self::gstin( $row['gstin'] ?? '' ),
 		);
 	}
 
@@ -279,7 +292,8 @@ class MorasDash_Customers {
 			'name'         => mb_substr( $name, 0, 120 ),
 			'email'        => $email,
 			'address'      => MorasDash_Invoice_Model::text_block( $addr, 400 ),
-			'state'        => mb_substr( (string) get_user_meta( $u->ID, 'billing_state', true ), 0, 40 ),
+			'state'        => self::state( get_user_meta( $u->ID, 'billing_state', true ) ),
+			'gstin'        => '',
 		);
 	}
 
@@ -291,14 +305,15 @@ class MorasDash_Customers {
 		foreach ( $rows as $r ) {
 			$wpdb->query(
 				$wpdb->prepare(
-					"INSERT INTO $t (source, external_key, name, email, address, state, synced_at) VALUES (%s, %s, %s, %s, %s, %s, %d)
-				 ON DUPLICATE KEY UPDATE name = VALUES(name), email = VALUES(email), address = VALUES(address), state = VALUES(state), synced_at = VALUES(synced_at)",
+					"INSERT INTO $t (source, external_key, name, email, address, state, gstin, synced_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %d)
+				 ON DUPLICATE KEY UPDATE name = VALUES(name), email = VALUES(email), address = VALUES(address), state = VALUES(state), gstin = VALUES(gstin), synced_at = VALUES(synced_at)",
 					$r['source'],
 					$r['external_key'],
 					$r['name'],
 					$r['email'],
 					$r['address'],
 					$r['state'],
+					$r['gstin'] ?? '',
 					$now
 				)
 			);
@@ -373,6 +388,7 @@ class MorasDash_Customers {
 			'customer_email'   => 'email',
 			'customer_address' => 'address',
 			'customer_state'   => 'state',
+			'customer_gstin'   => 'gstin',
 		) as $field => $col ) {
 			if ( trim( (string) ( $in[ $field ] ?? '' ) ) === '' ) {
 				$in[ $field ] = $c[ $col ];

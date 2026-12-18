@@ -8,6 +8,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'MORASDASH_TESTING' ) ) {
 }
 
 require_once dirname( __DIR__ ) . '/payments/class-gst.php';
+require_once dirname( __DIR__ ) . '/payments/class-gst-states.php';
 
 class MorasDash_Invoice_Model {
 
@@ -19,6 +20,13 @@ class MorasDash_Invoice_Model {
 	const UPI_PATTERN      = '/^[A-Za-z0-9.\-_]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$/';
 	const BOTTOM_SECTIONS  = array( 'payment', 'notes', 'terms', 'custom' ); // sections after the totals
 	const DEFAULT_BOTTOM   = array( 'payment', 'notes', 'terms' );
+	const ARN_PATTERN      = '/^[A-Z0-9]{8,20}$/'; // LUT acknowledgement (ARN) from the GST portal
+	// Rule 46 endorsements printed on export invoices, by GSTR-1 export type.
+	const EXPORT_ENDORSEMENT = array(
+		// Verbatim CGST Rule 46 proviso wording, which also covers SEZ supplies.
+		'WOPAY' => 'SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS UNDER BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX',
+		'WPAY'  => 'SUPPLY MEANT FOR EXPORT/SUPPLY TO SEZ UNIT OR SEZ DEVELOPER FOR AUTHORISED OPERATIONS ON PAYMENT OF INTEGRATED TAX',
+	);
 
 	/** Pure: "1234", "1234.5" or "1234.50" (major units) to integer minor units, or null. */
 	public static function parse_amount( $text ) {
@@ -50,6 +58,7 @@ class MorasDash_Invoice_Model {
 					'irn'          => '',
 					'irn_ack_no'   => '',
 					'irn_ack_date' => '',
+					'irn_qr'       => '',
 				),
 			);
 		}
@@ -57,6 +66,14 @@ class MorasDash_Invoice_Model {
 			return array(
 				'ok'    => false,
 				'error' => 'The IRN must be 64 letters and digits, exactly as shown on the IRP portal.',
+			);
+		}
+		// The signed QR code text from the IRP (a long token). It is printed as the e-invoice QR.
+		$qr = preg_replace( '/\s+/', '', (string) ( $in['irn_qr'] ?? '' ) );
+		if ( strlen( $qr ) > 1400 || ( $qr !== '' && ! preg_match( '/^[A-Za-z0-9._\-+\/=]+$/', $qr ) ) ) {
+			return array(
+				'ok'    => false,
+				'error' => 'The signed QR should be the text from the IRP response (SignedQRCode), up to 1,400 characters.',
 			);
 		}
 		$ack = trim( (string) ( $in['irn_ack_no'] ?? '' ) );
@@ -72,8 +89,28 @@ class MorasDash_Invoice_Model {
 				'irn'          => $irn,
 				'irn_ack_no'   => $ack,
 				'irn_ack_date' => mb_substr( trim( (string) ( $in['irn_ack_date'] ?? '' ) ), 0, 30 ),
+				'irn_qr'       => $qr,
 			),
 		);
+	}
+
+	// E-invoicing turnover bands (aggregate annual turnover). Above Rs 5 crore, B2B and export invoices
+	// need an IRN from the IRP; above Rs 10 crore they must be reported within 30 days of the invoice date.
+	const AATO_BANDS = array( '', 'upto5', '5to10', 'above10' );
+
+	/**
+	 * Pure: e-invoice reminder for an invoice. '' when none is needed, 'missing' when a B2B or export
+	 * invoice has no IRN, 'late' when the 30-day reporting limit (turnover above Rs 10 crore) is near.
+	 */
+	public static function irn_status( array $inv, $tpl, $now ) {
+		$band = (string) ( $tpl['aato'] ?? '' );
+		if ( ! in_array( $band, array( '5to10', 'above10' ), true ) || ! empty( $inv['irn'] ) || (int) ( $inv['cancelled_at'] ?? 0 ) > 0 ) {
+			return '';
+		}
+		if ( trim( (string) ( $inv['customer_gstin'] ?? '' ) ) === '' && empty( $inv['export_type'] ) ) {
+			return ''; // B2C invoices are outside e-invoicing
+		}
+		return ( $band === 'above10' && (int) $now - (int) $inv['created_at'] > 25 * 86400 ) ? 'late' : 'missing';
 	}
 
 	/**
@@ -109,22 +146,15 @@ class MorasDash_Invoice_Model {
 					'error' => "Line $n: the description is required (up to 200 characters).",
 				);
 			}
-			$qty = filter_var(
-				$parts[1],
-				FILTER_VALIDATE_INT,
-				array(
-					'options' => array(
-						'min_range' => 1,
-						'max_range' => self::MAX_QTY,
-					),
-				)
-			);
-			if ( $qty === false ) {
+			// Quantity with up to 3 decimals and an optional unit: "2", "2.5 hrs", "1.25 kg".
+			if ( ! preg_match( '/^(\d{1,6}(?:\.\d{1,3})?)\s*([A-Za-z]{1,8})?$/', $parts[1], $qm ) || (float) $qm[1] <= 0 || (float) $qm[1] > self::MAX_QTY ) {
 				return array(
 					'ok'    => false,
-					'error' => "Line $n: the quantity must be a whole number from 1 to " . self::MAX_QTY . '.',
+					'error' => "Line $n: the quantity must be a number above 0 and up to " . self::MAX_QTY . ', with an optional unit, such as 2, 2.5 hrs or 1.25 kg.',
 				);
 			}
+			$qty  = strpos( $qm[1], '.' ) !== false ? (float) $qm[1] : (int) $qm[1];
+			$unit = strtoupper( $qm[2] ?? '' );
 			$rate = self::parse_amount( $parts[2] );
 			if ( $rate === null || $rate < 1 ) {
 				return array(
@@ -134,10 +164,10 @@ class MorasDash_Invoice_Model {
 			}
 			$gst = null;
 			if ( isset( $parts[3] ) && $parts[3] !== '' ) {
-				if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $parts[3] ) || (float) $parts[3] > 28 ) {
+				if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $parts[3] ) || (float) $parts[3] > 40 ) {
 					return array(
 						'ok'    => false,
-						'error' => "Line $n: the GST % must be from 0 to 28.",
+						'error' => "Line $n: the GST % must be from 0 to 40.",
 					);
 				}
 				$gst = (float) $parts[3];
@@ -151,7 +181,8 @@ class MorasDash_Invoice_Model {
 			}
 			$items[] = array(
 				'description' => $desc,
-				'qty'         => (int) $qty,
+				'qty'         => $qty,
+				'unit'        => $unit,
 				'rate'        => $rate,
 				'gst'         => $gst,
 				'hsn'         => $hsn,
@@ -168,7 +199,7 @@ class MorasDash_Invoice_Model {
 	 * A buyer in another state pays IGST, otherwise CGST and SGST (each half the rate). "groups" gives the tax
 	 * summary per rate, which is what an Indian GST invoice shows.
 	 */
-	public static function totals( array $items, $rate, $inter_state ) {
+	public static function totals( array $items, $rate, $inter_state, $zero_rated = false ) {
 		$lines    = array();
 		$subtotal = 0;
 		$sum      = array(
@@ -179,11 +210,11 @@ class MorasDash_Invoice_Model {
 		$groups   = array();
 		$default  = (float) $rate;
 		foreach ( $items as $it ) {
-			$amount    = (int) $it['qty'] * (int) $it['rate'];
+			$amount    = self::line_amount( $it );
 			$lines[]   = $amount;
 			$subtotal += $amount;
 			$r         = isset( $it['gst'] ) && $it['gst'] !== null ? (float) $it['gst'] : $default;
-			if ( $r <= 0 ) {
+			if ( $r <= 0 || $zero_rated ) { // an export under LUT carries no tax
 				continue;
 			}
 			$t = MorasDash_GST::breakdown( $amount, $r, (bool) $inter_state );
@@ -289,11 +320,105 @@ class MorasDash_Invoice_Model {
 		return implode( ' ', $out );
 	}
 
-	/** Pure: true when the buyer's state differs from the seller's. Unknown states count as same-state. */
+	/** Pure: a line's amount in minor units: quantity (may have decimals) times rate, rounded. */
+	public static function line_amount( array $it ) {
+		return (int) round( (float) ( $it['qty'] ?? 1 ) * (int) ( $it['rate'] ?? 0 ) );
+	}
+
+	/** Pure: "2.5 HRS", "3", "1.25 KGS" for a line. */
+	public static function qty_label( array $it ) {
+		$q = rtrim( rtrim( number_format( (float) ( $it['qty'] ?? 1 ), 3, '.', '' ), '0' ), '.' );
+		return trim( $q . ' ' . (string) ( $it['unit'] ?? '' ) );
+	}
+
+	/** Pure: the round-off that brings a total to the nearest rupee (minor units, may be negative). */
+	public static function round_off_for( $total ) {
+		return (int) ( round( (int) $total / 100 ) * 100 ) - (int) $total;
+	}
+
+	/**
+	 * Pure: totals for a stored invoice (or quote) row, matching what was charged when it was made. No GST
+	 * is recomputed on an invoice that charged none (export under LUT, composition, unregistered seller).
+	 */
+	public static function invoice_totals( array $inv, array $items ) {
+		$zero              = ( $inv['export_type'] ?? '' ) === 'WOPAY' || ( isset( $inv['tax'] ) && (int) $inv['tax'] === 0 );
+		$t                 = self::totals( $items, (float) ( $inv['tax_rate'] ?? 0 ), ! empty( $inv['inter_state'] ), $zero );
+		$t['round_off']    = (int) ( $inv['round_off'] ?? 0 );
+		$t['reverse']      = ! empty( $inv['reverse_charge'] );
+		$t['total']        = ( $t['reverse'] ? $t['subtotal'] : $t['total'] ) + $t['round_off']; // reverse charge: GST is paid by the buyer
+		return $t;
+	}
+
+	/** Pure: the Indian financial year (its starting year, 2026 for 2026-27) of a timestamp, in IST. */
+	public static function fy_of( $ts ) {
+		$t = (int) $ts + 19800;
+		$y = (int) gmdate( 'Y', $t );
+		return (int) gmdate( 'n', $t ) >= 4 ? $y : $y - 1;
+	}
+
+	/** Pure: true when the template has an LUT for the financial year that $ts falls in. */
+	public static function lut_valid( $tpl, $ts ) {
+		return is_array( $tpl ) && ! empty( $tpl['lut_arn'] ) && (int) ( $tpl['lut_fy'] ?? 0 ) === self::fy_of( $ts );
+	}
+
+	/**
+	 * Pure: how an invoice to $state is reported. '' for a sale within India (or by an unregistered
+	 * seller). For a buyer outside India: 'WOPAY' (zero-rated under LUT, no IGST) or 'WPAY' (IGST paid).
+	 * $mode is 'auto' (LUT when the template has one for this year), 'lut' or 'igst'.
+	 * Returns [ok, data => type | error].
+	 */
+	public static function export_type( $state, $tpl, $ts, $mode = 'auto' ) {
+		$ok = function ( $type ) {
+			return array(
+				'ok'   => true,
+				'data' => $type,
+			);
+		};
+		if ( MorasDash_GST_States::code( $state ) !== MorasDash_GST_States::OUTSIDE_INDIA || empty( $tpl['gstin'] ) || ! empty( $tpl['composition'] ) ) {
+			return $ok( '' );
+		}
+		$lut = self::lut_valid( $tpl, $ts );
+		if ( $mode === 'igst' ) {
+			return $ok( 'WPAY' );
+		}
+		if ( $mode === 'lut' && ! $lut ) {
+			return self::err( 'To export without IGST, add your Letter of Undertaking (ARN) for financial year ' . self::fy_label( self::fy_of( $ts ) ) . ' to the invoice template, or choose "With IGST".' );
+		}
+		return $ok( $lut ? 'WOPAY' : 'WPAY' );
+	}
+
+	/** Pure: "2026-27" for 2026. */
+	public static function fy_label( $start_year ) {
+		return (int) $start_year . '-' . substr( (string) ( (int) $start_year + 1 ), -2 );
+	}
+
+	/** Pure: true when the sale is inter-state (IGST). Compares GST state codes; see MorasDash_GST_States. */
 	public static function is_inter_state( $buyer_state, $seller_state ) {
-		$b = strtolower( trim( (string) $buyer_state ) );
-		$s = strtolower( trim( (string) $seller_state ) );
-		return $b !== '' && $s !== '' && $b !== $s;
+		return MorasDash_GST_States::is_inter_state( $buyer_state, $seller_state );
+	}
+
+	/**
+	 * Pure: validates an optional GSTIN. Returns [ok, data => normalised GSTIN or '' | error].
+	 * $who names the party in the message, such as "The customer GSTIN".
+	 */
+	public static function gstin_input( $value, $who ) {
+		$g = strtoupper( preg_replace( '/\s+/', '', (string) $value ) );
+		if ( $g === '' ) {
+			return array(
+				'ok'   => true,
+				'data' => '',
+			);
+		}
+		if ( ! preg_match( self::GSTIN_PATTERN, $g ) ) {
+			return self::err( $who . ' is not in the 15-character GSTIN format.' );
+		}
+		if ( ! MorasDash_GST_States::gstin_valid( $g ) ) {
+			return self::err( $who . ' has a typo: its last character does not match the rest. Check it against the GST certificate.' );
+		}
+		return array(
+			'ok'   => true,
+			'data' => $g,
+		);
 	}
 
 	/** Pure: validates an invoice template form. Returns [ok, data | error]. */
@@ -306,9 +431,45 @@ class MorasDash_Invoice_Model {
 		if ( $company === '' || mb_strlen( $company ) > 120 ) {
 			return self::err( 'Enter the business name shown on invoices (up to 120 characters).' );
 		}
-		$gstin = strtoupper( trim( (string) ( $in['gstin'] ?? '' ) ) );
-		if ( $gstin !== '' && ! preg_match( self::GSTIN_PATTERN, $gstin ) ) {
-			return self::err( 'The GSTIN is not in the 15-character format. Leave it blank if you are not registered.' );
+		$g = self::gstin_input( $in['gstin'] ?? '', 'Your GSTIN' );
+		if ( ! $g['ok'] ) {
+			return self::err( $g['error'] . ' Leave it blank if you are not registered.' );
+		}
+		$gstin = $g['data'];
+		// Your state decides CGST + SGST or IGST. It comes from the dropdown, or from the GSTIN when left blank.
+		$state_in = trim( (string) ( $in['seller_state'] ?? '' ) );
+		$seller   = MorasDash_GST_States::name( $state_in !== '' ? $state_in : $gstin );
+		if ( $state_in !== '' && ( $seller === '' || MorasDash_GST_States::code( $seller ) === MorasDash_GST_States::OUTSIDE_INDIA ) ) {
+			return self::err( 'Choose your state from the list.' );
+		}
+		if ( $gstin !== '' && MorasDash_GST_States::code( $seller ) !== substr( $gstin, 0, 2 ) ) {
+			return self::err( 'Your state does not match your GSTIN, which starts with ' . substr( $gstin, 0, 2 ) . ' (' . MorasDash_GST_States::name( $gstin ) . ').' );
+		}
+		// Letter of Undertaking for exports without IGST. It is filed for one financial year at a time.
+		$arn = strtoupper( preg_replace( '/[\s\-\/]+/', '', (string) ( $in['lut_arn'] ?? '' ) ) );
+		$fy  = (int) ( $in['lut_fy'] ?? 0 );
+		if ( $arn !== '' ) {
+			if ( $gstin === '' ) {
+				return self::err( 'An LUT needs your GSTIN. Add the GSTIN or clear the LUT number.' );
+			}
+			if ( ! preg_match( self::ARN_PATTERN, $arn ) ) {
+				return self::err( 'The LUT number should be the ARN from the GST portal: 8 to 20 letters and digits.' );
+			}
+			if ( $fy < 2017 || $fy > 2100 ) {
+				return self::err( 'Choose the financial year the LUT is for.' );
+			}
+		} else {
+			$fy = 0;
+		}
+		// Composition taxpayers issue a bill of supply, charge no GST and cannot sell to other states or export.
+		$composition = ! empty( $in['composition'] );
+		if ( $composition ) {
+			if ( $gstin === '' ) {
+				return self::err( 'The composition scheme needs your GSTIN.' );
+			}
+			if ( $arn !== '' ) {
+				return self::err( 'Composition taxpayers cannot export under an LUT. Clear the LUT number.' );
+			}
 		}
 		$accent = trim( (string) ( $in['accent'] ?? '' ) );
 		if ( $accent === '' ) {
@@ -318,8 +479,8 @@ class MorasDash_Invoice_Model {
 			return self::err( 'The accent colour must be a hex colour such as #1F6FEB.' );
 		}
 		$rate_text = trim( (string) ( $in['tax_rate'] ?? '0' ) );
-		if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $rate_text ) || (float) $rate_text > 28 ) {
-			return self::err( 'The GST rate must be a number from 0 to 28, such as 18 or 5.' );
+		if ( ! preg_match( '/^\d{1,2}(\.\d{1,2})?$/', $rate_text ) || (float) $rate_text > 40 ) {
+			return self::err( 'The GST rate must be a number from 0 to 40, such as 18 or 5.' );
 		}
 		$upi = trim( (string) ( $in['upi_vpa'] ?? '' ) );
 		if ( $upi !== '' && ! preg_match( self::UPI_PATTERN, $upi ) ) {
@@ -340,9 +501,9 @@ class MorasDash_Invoice_Model {
 				'company_name'    => $company,
 				'company_address' => self::text_block( $in['company_address'] ?? '', 400 ),
 				'gstin'           => $gstin,
-				'seller_state'    => mb_substr( trim( (string) ( $in['seller_state'] ?? '' ) ), 0, 40 ),
+				'seller_state'    => $seller,
 				'accent'          => strtoupper( $accent ),
-				'tax_rate'        => (float) $rate_text,
+				'tax_rate'        => $composition ? 0.0 : (float) $rate_text,
 				'bank_details'    => self::text_block( $in['bank_details'] ?? '', 400 ),
 				'upi_vpa'         => $upi,
 				'show_upi_qr'     => $show_qr,
@@ -353,8 +514,13 @@ class MorasDash_Invoice_Model {
 				'show_hsn'        => ! empty( $in['show_hsn'] ),
 				'hsn_digits'      => $hsn_digits,
 				'show_words'      => ! empty( $in['show_words'] ),
+				'aato'            => in_array( (string) ( $in['aato'] ?? '' ), self::AATO_BANDS, true ) ? (string) $in['aato'] : '',
+				'round_off'       => ! empty( $in['round_off'] ),
 				'bottom_order'    => self::bottom_order( $in ),
 				'custom_block'    => self::text_block( $in['custom_block'] ?? '', 800 ),
+				'composition'     => $composition,
+				'lut_arn'         => $arn,
+				'lut_fy'          => $fy,
 			),
 		);
 	}

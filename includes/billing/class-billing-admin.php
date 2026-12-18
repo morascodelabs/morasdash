@@ -101,7 +101,7 @@ class MorasDash_Billing_Admin {
 		wp_enqueue_script( 'morasdash-billing-builder', MORASDASH_URL . 'admin/js/billing-builder.js', array(), '1.3.0', true );
 	}
 
-	/** Dispatches the per-row buttons: mark_paid, email_invoice, tpl_default, tpl_delete. */
+	/** Dispatches the per-row buttons: mark_paid, cancel_invoice, email_invoice, tpl_default, tpl_delete. */
 	public function handle_action() {
 		$this->guard( self::NONCE );
 		$op  = sanitize_key( wp_unslash( $_POST['op'] ?? '' ) );
@@ -122,9 +122,51 @@ class MorasDash_Billing_Admin {
 			}
 			$this->back( 'invalid', __( 'That invoice is already paid or does not exist.', 'morasdash' ) );
 		}
+		if ( $op === 'record_payment' ) {
+			$inv = MorasDash_Billing_Store::find_invoice( $id );
+			if ( ! $inv ) {
+				$this->back( 'invalid', __( 'Invoice not found.', 'morasdash' ) );
+			}
+			$r = MorasDash_Payments::input( wp_unslash( $_POST ), $inv, $now );
+			if ( ! $r['ok'] ) {
+				$this->back( 'invalid', $r['error'] );
+			}
+			if ( ! MorasDash_Payments::add( $id, $r['data'], $now ) ) {
+				$this->back( 'invalid', __( 'The payment could not be saved.', 'morasdash' ) );
+			}
+			MorasDash_Billing_Log::add( 'Payment recorded', (string) $inv['invoice_no'] );
+			$inv = MorasDash_Billing_Store::find_invoice( $id );
+			if ( $inv && (int) $inv['paid_at'] > 0 ) {
+				$mail = self::send_template_email( 'receipt', $inv );
+				$this->back( $mail[0] ? 'receipt_sent' : 'paid_no_receipt', $mail[0] ? '' : ( $mail[1] ?: __( 'The receipt could not be sent.', 'morasdash' ) ) );
+			}
+			$this->back( 'payment_saved' );
+		}
+		if ( $op === 'set_irn' ) {
+			$r = MorasDash_Invoice_Model::irn_input( wp_unslash( $_POST ) );
+			if ( ! $r['ok'] ) {
+				$this->back( 'invalid', $r['error'] );
+			}
+			if ( $r['data']['irn'] === '' || ! MorasDash_Billing_Store::set_irn( $id, $r['data'] ) ) {
+				$this->back( 'invalid', __( 'Enter the IRN. A cancelled invoice cannot be changed.', 'morasdash' ) );
+			}
+			MorasDash_Billing_Log::add( 'E-invoice details saved', 'invoice id ' . $id );
+			$this->back( 'irn_saved' );
+		}
+		if ( $op === 'cancel_invoice' ) {
+			$reason = sanitize_text_field( wp_unslash( $_POST['reason'] ?? '' ) );
+			if ( $reason === '' ) {
+				$this->back( 'invalid', __( 'Give a reason for cancelling the invoice.', 'morasdash' ) );
+			}
+			if ( ! MorasDash_Billing_Store::cancel_invoice( $id, $now, $reason ) ) {
+				$this->back( 'invalid', __( 'Only an unpaid invoice can be cancelled. For a paid invoice, issue a credit note.', 'morasdash' ) );
+			}
+			MorasDash_Billing_Log::add( 'Invoice cancelled', 'invoice id ' . $id . ': ' . $reason );
+			$this->back( 'invoice_cancelled' );
+		}
 		if ( $op === 'email_invoice' ) {
 			$inv = MorasDash_Billing_Store::find_invoice( $id );
-			if ( ! $inv || ! is_email( $inv['customer_email'] ) ) {
+			if ( ! $inv || (int) $inv['cancelled_at'] > 0 || ! is_email( $inv['customer_email'] ) ) {
 				$this->back( 'invalid', __( 'That invoice has no valid customer email.', 'morasdash' ) );
 			}
 			$r = self::send_template_email( 'invoice_sent', $inv, true );
@@ -149,7 +191,7 @@ class MorasDash_Billing_Admin {
 	 * Totals come from the invoice's stored tax rate and inter-state flag.
 	 */
 	public static function render_invoice_pdf( array $inv, array $items, array $tpl ) {
-		$totals = MorasDash_Invoice_Model::totals( $items, (float) $inv['tax_rate'], (bool) $inv['inter_state'] );
+		$totals = MorasDash_Invoice_Model::invoice_totals( $inv, $items );
 		$fmt    = function ( $minor, $currency ) {
 			return MorasDash_Money::format( (int) $minor, $currency );
 		};
@@ -163,7 +205,8 @@ class MorasDash_Billing_Admin {
 			'customer_name'    => 'Sample Customer Pvt Ltd',
 			'customer_email'   => 'billing@example.com',
 			'customer_address' => "22 Sample Road\nIndiranagar, Bengaluru 560038",
-			'customer_state'   => '',
+			'customer_state'   => 'Karnataka',
+			'customer_gstin'   => '29ABCDE1234F1ZW', // fictitious, with a valid check character
 			'created_at'       => $now,
 			'due_date'         => $now + 14 * DAY_IN_SECONDS,
 			'paid_at'          => 0,

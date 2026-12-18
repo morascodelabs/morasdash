@@ -4,7 +4,7 @@ Tags: invoice, gst, upi, billing, email
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 4.0.1
+Stable tag: 4.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,27 @@ MorasDash contacts an outside service only when you choose that service for send
 **Your own SMTP server.** If you enter SMTP details, emails go to the server you named.
 
 == Changelog ==
+
+= 4.1.0 =
+* GST states are chosen from a list with their GST codes. CGST and SGST or IGST is now decided from state codes, so "KA", "Karnataka" and a Karnataka GSTIN all count as the same state.
+* Customer GSTIN for B2B invoices, checked for typos. It is printed on the invoice and kept on customer records and external database imports.
+* Invoices print "Place of supply" with the state code. A customer outside India can be marked as an export.
+* Your GSTIN is checked for typos and must match your state.
+* Exports: add your LUT (ARN and financial year) to the invoice template. Invoices to customers outside India are then zero-rated under the LUT, or charged IGST without one; each invoice can choose. The Rule 46 export endorsement, LUT number and country of destination are printed.
+* Invoices from a seller without a GSTIN are titled "Invoice" and say the supplier is not registered under GST.
+* GST rates up to 40% are accepted (GST rate changes of 22 September 2025).
+* Invoice numbers restart each financial year (India time), are taken atomically, and stay within 16 characters.
+* Composition scheme: titled "Bill of Supply" with the required wording, no GST, sales within your state only.
+* Quantities may have decimals and a unit (2.5 hrs, 1.25 kg). Optional round-off to the nearest rupee.
+* Foreign-currency invoices take an exchange rate; the PDF and GST summary show rupee values.
+* Cancel an unpaid invoice with a reason: the number stays used and it leaves totals, reminders and GST.
+* Reverse charge invoices: GST shown, payable by the customer. Every tax invoice states whether reverse charge applies.
+* Fix: an invoice that charged no GST (export under LUT, composition) no longer shows GST on its PDF.
+* Payments: record part payments with date, method (UPI, NEFT, cash...), UTR and TDS deducted by the customer. Invoices show what is still owed. Gateway and WooCommerce payments are recorded the same way, once each.
+* TDS deducted by customers, by quarter and section, to check against Form 26AS / AIS.
+* E-invoice (manual): add the IRN, acknowledgement and signed QR after creating the invoice; the PDF prints them. With turnover above Rs 5 crore, B2B and export invoices without an IRN are flagged; above Rs 10 crore, the 30-day reporting limit is flagged.
+* App access (REST API morasdash/v1): the MorasDash app connects with an application password you approve, kept on your device. Summary, updates, backups (list and take one), security checks, activity, invoices, customers and recording payments. Allowed web app addresses and an on/off switch under Settings.
+* MorasDash app: install this site as an app on your phone or computer (MorasDash, App). Home, invoices with search and record payment, updates, backups, security and activity. Administrators only; only the app's own files are kept offline.
 
 = 4.0.1 =
 * Fix: database backups no longer replace every % in your data with a placeholder code.

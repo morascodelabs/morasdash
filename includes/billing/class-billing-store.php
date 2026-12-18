@@ -14,6 +14,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'MORASDASH_TESTING' ) ) {
 
 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- table names come from $wpdb->prefix and plugin constants, never from request data; values are passed through prepare() or format arrays.
 
+require_once __DIR__ . '/class-payments.php';
 require_once __DIR__ . '/class-coupons.php';
 require_once __DIR__ . '/class-pdf.php';
 require_once __DIR__ . '/class-invoice-model.php';
@@ -148,7 +149,8 @@ class MorasDash_Billing_Store {
 	 * ("description | qty | rate"). Without items, the amount becomes one line. The template supplies
 	 * the GST rate and the seller state. Returns [ok, data | error]. Amounts are minor units.
 	 */
-	public static function invoice_input( array $in, $template = null ) {
+	public static function invoice_input( array $in, $template = null, $now = null ) {
+		$now  = $now === null ? time() : (int) $now;
 		$name = trim( (string) ( $in['customer_name'] ?? '' ) );
 		if ( $name === '' || mb_strlen( $name ) > 120 ) {
 			return self::err( 'Enter the customer name (up to 120 characters).' );
@@ -160,6 +162,18 @@ class MorasDash_Billing_Store {
 		$currency = strtoupper( trim( (string) ( $in['currency'] ?? '' ) ) );
 		if ( ! preg_match( '/^[A-Z]{3}$/', $currency ) ) {
 			return self::err( 'Currency must be a three-letter code, such as INR or USD.' );
+		}
+		// Rule 34: a foreign-currency invoice also needs its value in rupees, at a rate you enter.
+		$fx_text = trim( (string) ( $in['fx_rate'] ?? '' ) );
+		$fx      = 0.0;
+		if ( $currency !== 'INR' ) {
+			if ( $fx_text !== '' && ( ! preg_match( '/^\d{1,6}(\.\d{1,4})?$/', $fx_text ) || (float) $fx_text <= 0 ) ) {
+				return self::err( 'Enter the exchange rate as rupees per one ' . $currency . ', such as 83.25.' );
+			}
+			$fx = (float) $fx_text;
+			if ( $fx <= 0 && ! empty( $template['gstin'] ) ) {
+				return self::err( 'Enter the exchange rate (rupees per one ' . $currency . '). GST is reported in rupees.' );
+			}
 		}
 		$due = self::date_start( $in['due_date'] ?? '' );
 		if ( $due === null ) {
@@ -191,10 +205,60 @@ class MorasDash_Billing_Store {
 			$items = $parsed['data'];
 		}
 
+		$gstin = MorasDash_Invoice_Model::gstin_input( $in['customer_gstin'] ?? '', 'The customer GSTIN' );
+		if ( ! $gstin['ok'] ) {
+			return self::err( $gstin['error'] );
+		}
+		$gstin = $gstin['data'];
+
+		// CGST + SGST or IGST is decided from GST state codes. The buyer's state comes from the dropdown,
+		// or from their GSTIN when left blank. It may differ from the GSTIN state when goods ship elsewhere.
+		$seller_text = trim( (string) ( $template['seller_state'] ?? '' ) );
+		$seller      = MorasDash_GST_States::code( $seller_text );
+		if ( $seller_text !== '' && $seller === '' ) {
+			return self::err( 'The invoice template\'s state "' . $seller_text . '" is not a state we recognise. Edit the template and choose its state from the list.' );
+		}
+		$state_in = trim( (string) ( $in['customer_state'] ?? '' ) );
+		$state    = MorasDash_GST_States::name( $state_in !== '' ? $state_in : $gstin );
+		if ( $state_in !== '' && $state === '' ) {
+			return self::err( 'Choose the customer state from the list.' );
+		}
+		if ( $seller !== '' && $state === '' ) {
+			return self::err( 'Choose the customer state (place of supply). It decides whether CGST and SGST or IGST applies. Choose "Outside India" for exports.' );
+		}
+
 		$tpl_rate   = $template ? (float) $template['tax_rate'] : 0.0;
-		$inter      = MorasDash_Invoice_Model::is_inter_state( $in['customer_state'] ?? '', $template['seller_state'] ?? '' );
-		$totals     = MorasDash_Invoice_Model::totals( $items, $tpl_rate, $inter );
-		$state      = mb_substr( trim( (string) ( $in['customer_state'] ?? '' ) ), 0, 40 );
+		$inter      = MorasDash_GST_States::is_inter_state( $state, $seller );
+		$mode       = (string) ( $in['export_mode'] ?? 'auto' );
+		$export     = MorasDash_Invoice_Model::export_type( $state, $template, $now, in_array( $mode, array( 'lut', 'igst' ), true ) ? $mode : 'auto' );
+		if ( ! $export['ok'] ) {
+			return self::err( $export['error'] );
+		}
+		$export     = $export['data'];
+		$compo      = ! empty( $template['composition'] );
+		if ( $compo && ( $inter || MorasDash_GST_States::code( $state ) === MorasDash_GST_States::OUTSIDE_INDIA ) ) {
+			return self::err( 'Under the composition scheme you can only sell within your own state. Change the customer state, or the template.' );
+		}
+		// Rule 46: an export invoice names the country of destination.
+		$country = mb_substr( trim( (string) ( $in['customer_country'] ?? '' ) ), 0, 60 );
+		if ( MorasDash_GST_States::code( $state ) === MorasDash_GST_States::OUTSIDE_INDIA ) {
+			if ( $country === '' ) {
+				return self::err( 'Enter the customer\'s country. Export invoices must show the country of destination.' );
+			}
+		} else {
+			$country = '';
+		}
+		$totals     = MorasDash_Invoice_Model::totals( $items, $tpl_rate, $inter, $export === 'WOPAY' || $compo ); // no GST under composition
+		// Reverse charge: the buyer pays the GST to the government, so it is shown but not collected.
+		$rcm = ! empty( $in['reverse_charge'] );
+		if ( $rcm && ( $gstin === '' || $export !== '' || $compo || empty( $template['gstin'] ) ) ) {
+			return self::err( 'Reverse charge applies only to a registered seller billing a customer with a GSTIN in India.' );
+		}
+		if ( $rcm ) {
+			$totals['total'] = $totals['subtotal'];
+		}
+		$round      = ( ! empty( $template['round_off'] ) && $currency === 'INR' ) ? MorasDash_Invoice_Model::round_off_for( $totals['total'] ) : 0;
+		$totals['total'] += $round;
 		$address    = MorasDash_Invoice_Model::text_block( $in['customer_address'] ?? '', 400 );
 		$desc_first = count( $items ) === 1 ? $items[0]['description'] : '';
 
@@ -205,6 +269,8 @@ class MorasDash_Billing_Store {
 				'customer_email'   => $email,
 				'customer_address' => $address,
 				'customer_state'   => $state,
+				'customer_gstin'   => $gstin,
+				'customer_country' => $country,
 				'description'      => mb_substr( $desc_first, 0, 255 ),
 				'amount'           => $totals['total'],
 				'subtotal'         => $totals['subtotal'],
@@ -215,9 +281,14 @@ class MorasDash_Billing_Store {
 				'items'            => wp_json_encode( $items ),
 				'tax_rate'         => $tpl_rate,
 				'inter_state'      => $inter ? 1 : 0,
+				'export_type'      => $export,
+				'round_off'        => $round,
+				'reverse_charge'   => $rcm ? 1 : 0,
+				'fx_rate'          => $fx,
 				'irn'              => $irn['data']['irn'],
 				'irn_ack_no'       => $irn['data']['irn_ack_no'],
 				'irn_ack_date'     => $irn['data']['irn_ack_date'],
+				'irn_qr'           => $irn['data']['irn_qr'],
 			),
 		);
 	}
@@ -323,7 +394,7 @@ class MorasDash_Billing_Store {
 		if ( $id === 0 ) {
 			return 0;
 		}
-		$no = MorasDash_GST::invoice_number( $prefix, $now, $id );
+		$no = MorasDash_GST::invoice_number( $prefix, $now, MorasDash_GST::next_sequence( self::invoices_table(), 'invoice_no', $prefix, $now ) );
 		$wpdb->update( self::invoices_table(), array( 'invoice_no' => $no ), array( 'id' => $id ) );
 		return $id;
 	}
@@ -375,7 +446,7 @@ class MorasDash_Billing_Store {
 	 */
 	public static function invoice_totals_rows() {
 		global $wpdb;
-		return $wpdb->get_results( 'SELECT currency, amount, paid_at, due_date FROM ' . self::invoices_table(), ARRAY_A ) ?: array();
+		return $wpdb->get_results( 'SELECT currency, amount, paid_at, due_date, cancelled_at, received FROM ' . self::invoices_table(), ARRAY_A ) ?: array();
 	}
 
 	/** Every invoice created in [from, to], oldest first. For reports such as GST, so not capped. */
@@ -391,24 +462,79 @@ class MorasDash_Billing_Store {
 	public static function invoices_for_email( $email ) {
 		global $wpdb;
 		return $wpdb->get_results(
-			$wpdb->prepare( 'SELECT * FROM ' . self::invoices_table() . ' WHERE customer_email = %s ORDER BY due_date DESC', (string) $email ),
+			$wpdb->prepare( 'SELECT * FROM ' . self::invoices_table() . ' WHERE customer_email = %s AND cancelled_at = 0 ORDER BY due_date DESC', (string) $email ),
 			ARRAY_A
 		) ?: array();
 	}
 
 	public static function unpaid_invoices() {
 		global $wpdb;
-		return $wpdb->get_results( 'SELECT * FROM ' . self::invoices_table() . ' WHERE paid_at = 0', ARRAY_A );
+		return $wpdb->get_results( 'SELECT * FROM ' . self::invoices_table() . ' WHERE paid_at = 0 AND cancelled_at = 0', ARRAY_A );
 	}
 
-	public static function mark_invoice_paid( $id, $now ) {
+	/**
+	 * Marks an invoice paid by recording a payment for whatever is still owed. $source and
+	 * $external_id identify a gateway or order event, so a repeated event does nothing.
+	 * Returns true when the invoice became paid now.
+	 */
+	public static function mark_invoice_paid( $id, $now, $method = 'other', $source = 'manual', $external_id = '', $reference = '' ) {
+		$inv = self::find_invoice( $id );
+		if ( ! $inv ) {
+			return false;
+		}
+		$owed = MorasDash_Payments::balance( $inv );
+		if ( $owed <= 0 ) {
+			return false;
+		}
+		$pid = MorasDash_Payments::add(
+			(int) $id,
+			array(
+				'amount'    => $owed,
+				'method'    => $method,
+				'reference' => $reference,
+				'paid_on'   => (int) $now,
+			),
+			$now,
+			$source,
+			$external_id
+		);
+		return $pid > 0;
+	}
+
+	/** Saves e-invoice details (IRN, acknowledgement, signed QR) entered after the invoice was made. */
+	public static function set_irn( $id, array $irn ) {
+		global $wpdb;
+		return false !== $wpdb->update(
+			self::invoices_table(),
+			array(
+				'irn'          => $irn['irn'],
+				'irn_ack_no'   => $irn['irn_ack_no'],
+				'irn_ack_date' => $irn['irn_ack_date'],
+				'irn_qr'       => $irn['irn_qr'],
+			),
+			array(
+				'id'           => (int) $id,
+				'cancelled_at' => 0,
+			)
+		);
+	}
+
+	/**
+	 * Cancels an unpaid invoice. The number stays used (GST numbering must not have gaps) and the
+	 * invoice drops out of totals, reminders and the GST summary. A paid invoice needs a credit note.
+	 */
+	public static function cancel_invoice( $id, $now, $reason ) {
 		global $wpdb;
 		return (bool) $wpdb->update(
 			self::invoices_table(),
-			array( 'paid_at' => (int) $now ),
 			array(
-				'id'      => (int) $id,
-				'paid_at' => 0,
+				'cancelled_at'  => (int) $now,
+				'cancel_reason' => mb_substr( trim( (string) $reason ), 0, 255 ),
+			),
+			array(
+				'id'           => (int) $id,
+				'paid_at'      => 0,
+				'cancelled_at' => 0,
 			)
 		);
 	}
